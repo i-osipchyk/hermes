@@ -181,6 +181,34 @@ def test_a_named_number_is_accepted_wherever_it_appears():
                                                      {"name": "risk", "value": 1, "why": "w"}])) == []
 
 
+def test_a_time_of_day_is_one_number_not_two():
+    """15:30 is a single invented number; splitting it into 15 and 30 made every intraday spec
+    name digits nobody chose."""
+    times = [{"name": "entry time", "value": "15:30", "why": "30 min before the close"},
+             {"name": "exit time", "value": "16:00", "why": "the close"},
+             {"name": "risk", "value": 1, "why": "house risk"}]
+    spec = good_spec(entry="buy at 15:30 ET", exit="sell at 16:00 ET", invented_numbers=times,
+                     parameters=[])
+    assert validate_spec(spec) == []
+
+
+def test_an_unnamed_time_of_day_is_reported_as_one_token():
+    problems = validate_spec(good_spec(entry="buy at 15:30 ET"))
+    assert any("15:30" in p for p in problems), problems
+    assert not any("number 15 " in p or "number 30 " in p for p in problems), problems
+
+
+def test_a_leading_zero_and_the_old_way_of_naming_both_parts_still_work():
+    named = [{"name": "t", "value": "9:30", "why": "open"}, {"name": "h", "value": 6, "why": "w"},
+             {"name": "r", "value": 1, "why": "w"}]
+    assert validate_spec(good_spec(entry="buy at 09:30", invented_numbers=named,
+                                   parameters=[])) == []
+    parts = [{"name": "h", "value": 15, "why": "w"}, {"name": "m", "value": 30, "why": "w"},
+             {"name": "hold", "value": 6, "why": "w"}, {"name": "r", "value": 1, "why": "w"}]
+    assert validate_spec(good_spec(entry="buy at 15:30", invented_numbers=parts,
+                                   parameters=[])) == []
+
+
 def test_more_than_three_parameters_need_a_justification():
     params = [{"name": f"p{i}", "value": i} for i in range(4)]
     assert any("parameter" in p for p in validate_spec(good_spec(parameters=params)))

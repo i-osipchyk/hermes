@@ -1109,6 +1109,17 @@ def _make_runner():
     return ClaudeCodeRunner(repo=Path.cwd())
 
 
+def _read_json_arg(path: str) -> Any:
+    """A JSON file, or ``-`` for stdin. The roles that write artifacts have no file tools,
+    only ``hermes``, so a heredoc on stdin is how they hand JSON over."""
+    if path == "-":
+        text = sys.stdin.read()
+        if not text.strip():
+            raise SystemExit("hermes: nothing on stdin; pipe the JSON in (a heredoc works)")
+        return json.loads(text)
+    return json.loads(Path(path).read_text())
+
+
 def _pipeline_run(args: argparse.Namespace, action: str) -> int:
     from .research.driver import Driver, DriverConfig
 
@@ -1255,7 +1266,7 @@ def cmd_pipeline(args: argparse.Namespace) -> int:
 
         if action == "write":
             idea = book.get(args.idea)
-            data = json.loads(Path(args.file).read_text())
+            data = _read_json_arg(args.file)
             written = store.write(idea.id, args.artifact, artifact_from_dict(args.artifact, data))
             _emit({"idea": idea.id, "artifact": args.artifact, "path": str(
                 store.path(idea.id, args.artifact))}, args.json,
@@ -1272,7 +1283,7 @@ def cmd_pipeline(args: argparse.Namespace) -> int:
 
         if action == "amend-plan":
             idea = book.get(args.idea)
-            data = json.loads(Path(args.file).read_text())
+            data = _read_json_arg(args.file)
             plan = store.amend_plan(idea.id, artifact_from_dict("plan", data))
             _emit({"idea": idea.id, "amendments": len(plan.amendments)}, args.json,
                   [f"{idea.id}  plan amended ({len(plan.amendments)} amendment(s)); the old "
@@ -1627,7 +1638,8 @@ def build_parser() -> argparse.ArgumentParser:
             q.add_argument("--dry-run", action="store_true",
                            help="show what would happen; run no role, change nothing")
         if name == "amend-plan":
-            q.add_argument("--file", required=True, help="JSON file with the new plan")
+            q.add_argument("--file", required=True,
+                           help="JSON file with the new plan, or - for stdin")
         if name == "extension":
             q.add_argument("--adds", required=True, help="what the branch adds")
             q.add_argument("--tests", type=int, default=0, help="tests added")
@@ -1658,7 +1670,8 @@ def build_parser() -> argparse.ArgumentParser:
             q.add_argument("--reason", required=True)
         if name == "write":
             q.add_argument("artifact", choices=["spec", "plan", "validation", "lessons"])
-            q.add_argument("--file", required=True, help="JSON file with the artifact")
+            q.add_argument("--file", required=True,
+                           help="JSON file with the artifact, or - to read it from stdin")
         if name == "approve-plan":
             q.add_argument("--reviewer", required=True)
         q.add_argument("--ideas-file", default="research/ideas.json")

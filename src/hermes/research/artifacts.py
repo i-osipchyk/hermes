@@ -349,6 +349,9 @@ class ArtifactStore:
 # --- structural validators ------------------------------------------------------
 
 _NUMBER = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)(?![\w])")
+# A time of day is one number: "15:30" is a choice of a minute, not of 15 and of 30.
+_TIME = re.compile(r"(?<![\w.:])(\d{1,2}):([0-5]\d)(?![\w:])")
+_TIME_VALUE = re.compile(r"\s*(\d{1,2}):([0-5]\d)\s*")
 
 
 def _norm(x: object) -> str:
@@ -370,10 +373,20 @@ def validate_spec(spec: Spec) -> list[str]:
         out.append("timeframes is empty (for example 5m, 1h, 1d)")
     if not spec.lookahead.strip():
         out.append("look-ahead statement is missing (what information each decision uses)")
-    named = {_norm(n.get("value")) for n in spec.invented_numbers} | {
-        _norm(p.get("value")) for p in spec.parameters}
+    values = [n.get("value") for n in spec.invented_numbers] + [
+        p.get("value") for p in spec.parameters]
+    named = {_norm(v) for v in values}
+    named_times = {f"{int(m.group(1))}:{m.group(2)}" for v in values
+                   if (m := _TIME_VALUE.fullmatch(str(v)))}
     for name in ("entry", "exit", "sizing"):
-        for num in _NUMBER.findall(getattr(spec, name)):
+        text = getattr(spec, name)
+        for hh, mm in _TIME.findall(text):
+            # named as a time ("9:30" or "09:30"), or, as before, as its two parts
+            if (f"{int(hh)}:{mm}" not in named_times
+                    and not (_norm(hh) in named and _norm(mm) in named)):
+                out.append(f"{name}: the number {hh}:{mm} is not named in invented_numbers "
+                           "or parameters")
+        for num in _NUMBER.findall(_TIME.sub(" ", text)):
             if _norm(num) not in named:
                 out.append(f"{name}: the number {num} is not named in invented_numbers "
                            "or parameters")

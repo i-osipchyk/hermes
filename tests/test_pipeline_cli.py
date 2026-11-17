@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict
+from pathlib import Path
 
 import pytest
 
@@ -49,6 +50,45 @@ def test_write_then_status_advances_the_idea_without_any_agent(lab, capsys):
     idea = _add(lab, capsys)
     assert _run(lab, capsys, "write", idea, "spec", "--file", _file(lab, "s", good_spec()))[0] == EXIT_OK
     assert _run(lab, capsys, "status")[1]["open"][0]["next_action"]["step"] == "check_data"
+
+
+def test_write_reads_the_artifact_from_stdin_so_a_role_without_file_tools_can_write(
+        lab, capsys, monkeypatch):
+    """The roles that write artifacts have no Write tool, only `hermes`; a heredoc on stdin is
+    the only way they can hand over JSON."""
+    import io
+    from dataclasses import asdict
+
+    idea = _add(lab, capsys)
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(asdict(good_spec()))))
+    code, d, _ = _run(lab, capsys, "write", idea, "spec", "--file", "-")
+    assert code == EXIT_OK and Path(d["path"]).exists()
+    assert _run(lab, capsys, "status")[1]["open"][0]["next_action"]["step"] == "check_data"
+
+
+def test_amend_plan_reads_stdin_too(lab, capsys, monkeypatch):
+    import io
+    from dataclasses import asdict
+
+    idea = _add(lab, capsys)
+    _run(lab, capsys, "write", idea, "plan", "--file", _file(lab, "p", good_plan()))
+    monkeypatch.setenv("HERMES_ROLE", "validator")
+    _run(lab, capsys, "approve-plan", idea, "--reviewer", "v")
+    monkeypatch.setenv("HERMES_ROLE", "quant")
+    amended = good_plan()
+    amended.variants[0]["change"] = "a different range"
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(asdict(amended))))
+    code, d, _ = _run(lab, capsys, "amend-plan", idea, "--file", "-")
+    assert code == EXIT_OK and d["amendments"] == 1
+
+
+def test_empty_stdin_is_an_error_not_an_empty_artifact(lab, capsys, monkeypatch):
+    import io
+
+    idea = _add(lab, capsys)
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    code, _, err = _run(lab, capsys, "write", idea, "spec", "--file", "-")
+    assert code == EXIT_ERR and "stdin" in err
 
 
 def test_an_agent_role_cannot_write_the_validators_file(lab, capsys, monkeypatch):
