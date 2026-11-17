@@ -1832,10 +1832,31 @@ def cmd_install_skills(args: argparse.Namespace) -> int:
 
 def _load_env() -> None:
     """Read ``.env`` (cTrader/Tiingo/Polygon credentials) so no wrapper is needed. Real
-    environment variables win over the file; a missing python-dotenv is not an error."""
+    environment variables win over the file.
+
+    python-dotenv is a *dev* extra and ``uv sync --extra X`` is exact (it removes the extras you
+    did not name), so a venv without it is ordinary; the file is then read here, by the same rule
+    (nearest ``.env`` from the working directory upward, ``KEY=VALUE``, ``#`` comments, optional
+    ``export`` and quotes)."""
     try:
         import dotenv
     except ImportError:
+        for folder in (Path.cwd(), *Path.cwd().parents):
+            path = folder / ".env"
+            if path.is_file():
+                for line in path.read_text().splitlines():
+                    line = line.strip()
+                    if not line or line.startswith("#") or "=" not in line:
+                        continue
+                    key, _, value = line.removeprefix("export ").partition("=")
+                    value = value.strip()
+                    if value[:1] in "'\"" and value.count(value[0]) >= 2:
+                        value = value[1:value.index(value[0], 1)]
+                    else:
+                        value = value.split(" #")[0].strip()
+                    if key.strip():
+                        os.environ.setdefault(key.strip(), value)
+                return
         return
     dotenv.load_dotenv(dotenv.find_dotenv(usecwd=True))
 
