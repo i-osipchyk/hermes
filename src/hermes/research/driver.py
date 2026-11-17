@@ -44,6 +44,7 @@ from .pipeline import Action, next_action, ran_variants
 from .reads import ReadsLog
 from .roles import STEP_ROLE, RoleRunner, RunResult
 from .trials import TrialRegistry
+from .validation_fill import REQUIRED_AXES, best_candidate, unmeasured_required
 
 EXIT_PAUSED = 3
 DEFAULT_MAX_STEPS = 40
@@ -84,6 +85,7 @@ class DriverConfig:
     max_steps: int = DEFAULT_MAX_STEPS
     max_attempts: int = DEFAULT_MAX_ATTEMPTS
     cache_root: Path = Path(".hermes_cache/bars")
+    null_n: int = 200            # time-shifted replays of the null axis (the costly part of validate)
     probe: bool = False          # fetch a week of bars to confirm an instrument; the CLI turns it on
 
 
@@ -131,7 +133,8 @@ class Driver:
                  unlocker: Callable[[str, str], None] | None = None,
                  filler: Callable[..., Any] | None = None,
                  devflow: DevFlow | None = None,
-                 data_checker: Callable[[Any], DataCheck] | None = None):
+                 data_checker: Callable[[Any], DataCheck] | None = None,
+                 analyzer: Callable[[str, str], None] | None = None):
         self.cfg, self.runner = cfg, runner
         self.book = IdeaBook(cfg.ideas_file, holdout_dir=cfg.ideas_dir)
         self.store = ArtifactStore(cfg.ideas_dir)
@@ -140,6 +143,7 @@ class Driver:
         self.unlocker = unlocker or self._cli_unlock
         self.filler = filler
         self.data_checker = data_checker or self._default_data_check
+        self.analyzer = analyzer or self._cli_analyze
         self.devflow = devflow or DevFlow(cfg.repo, cfg.ideas_dir)
 
     # --- the loop ---------------------------------------------------------------------
@@ -285,7 +289,7 @@ class Driver:
         if step == "validate":
             try:
                 self._fill(idea_id)
-            except (ValueError, OSError, KeyError) as e:
+            except (ValueError, OSError, KeyError, RuntimeError) as e:
                 return self._stall(idea_id, act, [f"could not compute the validation: {e}"], 1, t0)
         if step == "build_infra":
             try:
@@ -460,10 +464,37 @@ class Driver:
         parts += ["", render_context(self.context(idea_id))]
         return "\n".join(parts)
 
+    def _measure_candidate(self, idea_id: str, registry: TrialRegistry) -> None:
+        """Run the axes the recommendation needs on the candidate, if its stored analysis lacks
+        them. Without this the first fill answers "not measured: validation, deflation, null",
+        the Validator says ``continue``, and the Quant is sent to amend a plan that was fine."""
+        key, _sharpe = best_candidate(idea_id, ledger=self.ledger, registry=registry)
+        if key and unmeasured_required(self.ledger, key):
+            self.analyzer(idea_id, key)
+
+    def _cli_analyze(self, idea_id: str, run_key: str) -> None:
+        """``hermes analyze <key> --axes validation,deflation,null``: the null test replays the
+        backtest many times, so this is the expensive part of the step. The analysis writes
+        ``analysis.json``; the fill reads it."""
+        import contextlib
+        import io
+
+        from ..cli import EXIT_EMPTY, EXIT_OK, main
+        argv = ["analyze", run_key, "--axes", ",".join(REQUIRED_AXES), "--json",
+                "--ideas-file", str(self.cfg.ideas_file), "--dir", str(self.cfg.strategies_dir),
+                "--null-n", str(self.cfg.null_n)]
+        if self.cfg.runs_dir:
+            argv += ["--runs-dir", str(self.cfg.runs_dir)]
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = main(argv)
+        if code not in (EXIT_OK, EXIT_EMPTY):       # EXIT_EMPTY: an axis could not run; the fill says so
+            raise RuntimeError(f"hermes analyze {run_key} failed (exit {code})")
+
     def _fill(self, idea_id: str) -> None:
+        registry = TrialRegistry(self.ledger, self.book, ReadsLog(self.cfg.ideas_dir))
+        self._measure_candidate(idea_id, registry)
         if self.filler is None:
             from .validation_fill import fill_validation
-            registry = TrialRegistry(self.ledger, self.book, ReadsLog(self.cfg.ideas_dir))
             validation = fill_validation(idea_id, book=self.book, store=self.store,
                                          ledger=self.ledger, registry=registry,
                                          reads=ReadsLog(self.cfg.ideas_dir))

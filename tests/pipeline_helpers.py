@@ -42,8 +42,9 @@ class Project:
         (tmp_path / "strategies").mkdir(parents=True, exist_ok=True)
         self.runner = runner or ScriptedRunner(self.happy_scripts())
         self.data_verdict = "ok"
+        self.analyzed: list[tuple[str, str]] = []
         self.driver = Driver(self.cfg, self.runner, unlocker=self.unlock, filler=self.fill,
-                             data_checker=self.data_check, **driver_kw)
+                             data_checker=self.data_check, analyzer=self.analyze, **driver_kw)
         self.book, self.store = self.driver.book, self.driver.store
         self.ledger, self.approvals = self.driver.ledger, self.driver.approvals
         self.unlocked: list[str] = []
@@ -87,6 +88,9 @@ class Project:
             save_run(self.ledger, f"{idea}-{v['id']}", idea, v["id"], 100 + 37 * n)
 
     # --- the driver's seams ----------------------------------------------------------
+
+    def analyze(self, idea, run_key):
+        self.analyzed.append((idea, run_key))
 
     def data_check(self, spec):
         state = {"ok": "cached", "owner_action": "needs_credentials",

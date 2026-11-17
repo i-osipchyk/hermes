@@ -35,6 +35,11 @@ survive a crash or a token limit, and never decide for the owner.
   `validation.json` read-only; the store refuses to write a sealed file (an atomic replace would
   otherwise ignore the mode). A new round unseals through the sanctioned path (`amend_plan`,
   `write_mechanical`), and `amend_plan` archives the old verdict as `validation.round<N>.json`.
+- **The numbers are measured before they are read.** `validate` first runs the `validation`,
+  `deflation` and `null` axes on the candidate cluster (`hermes analyze`, skipped when its stored
+  analysis already has them), then fills `validation.json`. Without that the first fill says
+  "not measured", the Validator says `continue`, and the Quant amends a plan that was fine. The null
+  axis replays the backtest `null_n` times, so this is the costly part of the step.
 - **Code is read before it is trusted.** After the Quant writes a strategy the Validator reads it
   against the spec (`review_code`), approves or objects, the Quant fixes (`fix_strategy`), and it is
   read again until approved; five rounds of objections park the idea for the owner. An approval is

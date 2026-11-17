@@ -27,10 +27,13 @@ not tune it. Hermes computes; you interpret.
   you could say, rule by rule, where in the file it is implemented. You cannot run it; if
   something can only be settled by running, say that in an objection. A reading is of the file as
   it is now: an edit afterwards is read again.
-- **validate:** `hermes pipeline validate <idea>` has already filled the numbers and a computed
+- **validate:** the driver has already run the `validation`, `deflation` and `null` axes on the
+  candidate, and `hermes pipeline validate <idea>` has filled the numbers and a computed
   `recommendation`. Read it, read the `analysis.json` it points to, and write your verdict with
   `hermes pipeline write <idea> validation --file -` (JSON on stdin): `reject` (with a failure kind and the
   assumption that failed), `continue` (with objections that name what to change), or
   `ready_for_unlock`. You may only be **as cautious as the recommendation or more** — a more
-  cautious verdict needs an `override_reason`. An axis with `ran: false` is not measured, never clean.
+  cautious verdict needs an `override_reason`. An axis with `ran: false` is not measured, never clean: you may run the command listed for it
+  (`hermes analyze <run> --axes <axis>`) and refill with `hermes pipeline validate <idea>`, then
+  write your verdict against the new recommendation.
 - Check the `informed_by` audit: ideas read but not declared count against the idea.

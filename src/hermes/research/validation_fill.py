@@ -47,6 +47,28 @@ def _plan_check(idea_id: str, plan: Any, ledger: Any, registry: Any) -> dict:
             "variants_sharing_a_cluster": shared}
 
 
+def best_candidate(idea_id: str, *, ledger: Any, registry: Any) -> tuple[str, float | None]:
+    """The trial cluster representative with the best Sharpe: the run the verdict, and the
+    holdout, would rest on. ``("", None)`` when the idea has no trials."""
+    best_key, best_sharpe = "", None
+    for c in registry.clusters(idea_id):
+        rec = ledger.load(c.representative)
+        sharpe = (rec.metrics.get("sharpe") if rec else None)
+        if sharpe is not None and (best_sharpe is None or sharpe > best_sharpe):
+            best_key, best_sharpe = c.representative, sharpe
+    return best_key, best_sharpe
+
+
+def unmeasured_required(ledger: Any, run_key: str) -> list[str]:
+    """The axes the recommendation needs that the run's stored ``analysis.json`` does not
+    carry as measured. The driver measures these before it fills, so a first pass does not
+    answer "not measured" about things nobody had run."""
+    path = ledger.path / run_key / "analysis.json"
+    axes = ({a["axis"]: a for a in json.loads(path.read_text()).get("axes", [])}
+            if path.exists() else {})
+    return [a for a in REQUIRED_AXES if not axes.get(a, {}).get("ran")]
+
+
 def fill_validation(idea_id: str, *, book: Any, store: Any, ledger: Any, registry: Any,
                     reads: Any) -> Validation:
     idea = book.get(idea_id)
@@ -55,12 +77,7 @@ def fill_validation(idea_id: str, *, book: Any, store: Any, ledger: Any, registr
     clusters = registry.clusters(idea.id)
     audit = audit_informed_by(book, reads, idea.id)
 
-    best_key, best_sharpe = "", None
-    for c in clusters:
-        rec = ledger.load(c.representative)
-        sharpe = (rec.metrics.get("sharpe") if rec else None)
-        if sharpe is not None and (best_sharpe is None or sharpe > best_sharpe):
-            best_key, best_sharpe = c.representative, sharpe
+    best_key, best_sharpe = best_candidate(idea.id, ledger=ledger, registry=registry)
 
     analysis: dict = {}
     if best_key:
@@ -71,7 +88,7 @@ def fill_validation(idea_id: str, *, book: Any, store: Any, ledger: Any, registr
     pointers = {name: {"run": best_key, "ran": a.get("ran", False), "note": a.get("note", ""),
                        "error": a.get("error")} for name, a in axes.items()}
     not_measured = [{"axis": name, "command": f"hermes analyze {best_key or '<run-key>'} "
-                                              f"--axes {name} --idea {idea.id}"}
+                                              f"--axes {name}"}
                     for name in ALL_AXES if not axes.get(name, {}).get("ran")]
 
     def data(name: str) -> dict:
@@ -102,7 +119,7 @@ def _recommend(clusters: list, best_sharpe: float | None, axes: dict, tier: str,
         return "continue", "no trials have been recorded for this idea"
     missing = [a for a in REQUIRED_AXES if not axes.get(a, {}).get("ran")]
     if missing:
-        cmds = "; ".join(f"hermes analyze {key} --axes {a} --idea {idea_id}" for a in missing)
+        cmds = "; ".join(f"hermes analyze {key} --axes {a}" for a in missing)
         return "continue", f"not measured: {', '.join(missing)} ({cmds})"
     failed = []
     if tier not in PASSING_TIERS:

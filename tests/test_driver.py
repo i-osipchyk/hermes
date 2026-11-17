@@ -266,3 +266,51 @@ def test_missing_capability_sends_the_idea_to_the_developer_with_the_gap_named(p
     assert got.status == "needs_infra"
     assert got.failure["kind"] == "infra" and "unavailable" in got.failure["detail"]
     assert proj.driver.next(idea).role == "developer"
+
+
+# --- the analysis the verdict rests on is run before it is read ---------------------
+
+
+def test_validate_measures_the_candidate_before_filling_the_recommendation(proj):
+    idea = proj.idea()
+    order = []
+    inner = proj.analyze
+    proj.driver.analyzer = lambda i, k: (order.append("analyze"), inner(i, k))
+    filler = proj.driver.filler
+    proj.driver.filler = lambda i, d: (order.append("fill"), filler(i, d))[1]
+
+    proj.driver.run(idea)
+
+    assert order == ["analyze", "fill"]
+    assert proj.analyzed and proj.analyzed[0][0] == idea
+    assert proj.analyzed[0][1] in {f"{idea}-v1", f"{idea}-v2"}      # a cluster representative
+
+
+def test_nothing_is_analysed_when_the_stored_analysis_already_covers_the_axes(proj):
+    idea = proj.idea()
+    proj.driver.run(idea, until="validate")
+    key = proj.driver.next(idea) and f"{idea}-v1"
+    d = proj.ledger.path / key
+    axes = [{"axis": a, "ran": True, "note": "", "data": {}, "error": None}
+            for a in ("validation", "deflation", "null")]
+    (d / "analysis.json").write_text(json.dumps({"run_key": key, "axes": axes}))
+    # whichever cluster is the candidate, the other one is analysed; cover both
+    other = f"{idea}-v2"
+    (proj.ledger.path / other / "analysis.json").write_text(json.dumps(
+        {"run_key": other, "axes": axes}))
+
+    proj.driver.run(idea)
+
+    assert proj.analyzed == []
+
+
+def test_a_failing_analysis_stalls_the_step_rather_than_filling_on_nothing(proj):
+    idea = proj.idea()
+
+    def boom(i, k):
+        raise RuntimeError("analyze failed (exit 1)")
+
+    proj.driver.analyzer = boom
+    summary = proj.driver.run(idea)
+
+    assert summary.stopped == "stalled" and "analy" in summary.detail

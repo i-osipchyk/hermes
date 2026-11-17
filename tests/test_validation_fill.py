@@ -12,7 +12,7 @@ from hermes.research.ideas import IdeaBook
 from hermes.research.ledger import RunLedger
 from hermes.research.reads import ReadsLog
 from hermes.research.trials import TrialRegistry
-from hermes.research.validation_fill import fill_validation
+from hermes.research.validation_fill import best_candidate, fill_validation, unmeasured_required
 from tests.artifact_helpers import good_plan
 from tests.pipeline_helpers import save_run
 
@@ -72,7 +72,7 @@ def test_unmeasured_axes_are_listed_with_the_command_that_measures_them(env):
     v = env.fill()
     missing = {m["axis"]: m["command"] for m in v.not_measured}
     assert set(missing) == set(ALL_AXES) - {"validation", "deflation", "null"}
-    assert missing["costs"] == f"hermes analyze k1 --axes costs --idea {env.idea}"
+    assert missing["costs"] == "hermes analyze k1 --axes costs"      # analyze takes no --idea
     assert v.axes["costs"]["ran"] is False and v.axes["costs"]["error"] == "not run"
 
 
@@ -150,3 +150,23 @@ def test_a_holdout_already_looked_at_is_recorded(env):
     p.write_text(json.dumps({"state": "done", "passed": False}))
     v = env.fill()
     assert v.holdout_state == "unlocked:failed" and v.recommendation == "reject"
+
+
+# --- the axes the recommendation needs are measured before it is computed ------------
+
+
+def test_the_candidate_is_the_cluster_with_the_best_sharpe(env):
+    env.run("k1", "v1", 1)
+    env.run("k2", "v2", 2)
+    key, sharpe = best_candidate(env.idea, ledger=env.ledger, registry=env.registry)
+    assert key in ("k1", "k2") and sharpe is not None
+    assert best_candidate("nobody", ledger=env.ledger, registry=env.registry) == ("", None)
+
+
+def test_unmeasured_required_lists_only_what_a_stored_analysis_lacks(env):
+    env.run("k1", "v1", 1)
+    assert unmeasured_required(env.ledger, "k1") == ["validation", "deflation", "null"]
+    env.analysis("k1", ran=("validation",))
+    assert unmeasured_required(env.ledger, "k1") == ["deflation", "null"]
+    env.analysis("k1")
+    assert unmeasured_required(env.ledger, "k1") == []

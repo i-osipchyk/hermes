@@ -364,3 +364,40 @@ def test_other_edits_and_other_statuses_are_not_gated(lab, capsys):
     assert _set(lab, capsys, idea, "--verdict", "wip")[0] == EXIT_OK
     assert _set(lab, capsys, idea, "--status", "rejected", "--failure-kind", "no_edge",
                 "--failure-assumption", "it drifts")[0] == EXIT_OK
+
+
+# --- the driver's validate step over real runs: measure, then fill -------------------
+
+
+def _driver(lab):
+    from hermes.research.driver import Driver, DriverConfig, ScriptedRunner
+
+    tmp = lab["tmp"]
+    cfg = DriverConfig(ideas_file=tmp / "ideas.json", ideas_dir=tmp / "ideas_out",
+                       approvals_file=tmp / "approvals.json", runs_dir=tmp / "runs",
+                       strategies_dir=lab["sdir"], null_n=30)
+    return Driver(cfg, ScriptedRunner({}))
+
+
+def test_validate_measures_the_axes_itself_so_a_real_effect_is_recommended_for_unlock(
+        lab, capsys):
+    idea, key = _idea_and_run(lab, capsys, "real")
+    driver = _driver(lab)
+
+    driver._fill(idea)
+
+    v = driver.store.read(idea, "validation")
+    assert v.candidate_run == key and v.recommendation == "ready_for_unlock", (
+        v.recommendation, v.recommendation_reason)
+    assert v.dsr is not None and v.null_p is not None and v.tier
+
+
+def test_validate_does_not_recommend_unlock_for_a_random_signal(lab, capsys):
+    idea, key = _idea_and_run(lab, capsys, "random")
+    driver = _driver(lab)
+
+    driver._fill(idea)
+
+    v = driver.store.read(idea, "validation")
+    assert v.recommendation != "ready_for_unlock", v.recommendation_reason
+    assert "not measured" not in v.recommendation_reason     # it was measured, and failed
