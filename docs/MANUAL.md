@@ -170,7 +170,7 @@ The Validator's numbers are computed: `hermes pipeline validate <id>` fills `val
 (axes, N_eff, DSR, null p, what was **not measured** and the command that would measure it, and a
 `recommendation`); the Validator's verdict can only be as cautious as that or more. After a
 passed review the plan and verdict are read-only on disk. `unlock_holdout` is the driver's, once
-the verdict is `ready_for_unlock`; `ready_to_forward_test` stays yours. For an advisor run, `hermes
+the verdict is `ready_for_unlock`; the driver then parks a `forward_test` approval with a digest (tier, DSR, holdout PSR against its bar, correlation with the ideas already validated) and a rule-based recommendation; `ready_to_forward_test` stays yours. For an advisor run, `hermes
 pipeline estimate-advisor <idea> <variant> --model M --park` parks an approval carrying the cost
 range, and the run takes `--advisor-approval <id>`. A missing capability becomes a Developer branch
 in a worktree; approving the parked `dev_merge`/`engine_semantics` merges it **locally** after both

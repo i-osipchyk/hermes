@@ -1268,6 +1268,15 @@ def cmd_pipeline(args: argparse.Namespace) -> int:
                           f"      ? {a.question}", f"      recommend: {a.recommendation}"]
                 if a.estimate:
                     lines.append(f"      estimate: {a.estimate}")
+                if a.digest:
+                    h = a.digest.get("holdout", {})
+                    pf = a.digest.get("portfolio", {})
+                    lines.append(f"      holdout: PSR {h.get('psr')} (need {h.get('required_psr')}), "
+                                 f"{h.get('n_trades')} trades, {h.get('prior_looks')} earlier look(s)")
+                    lines.append("      correlation with validated ideas: " + (
+                        ", ".join(f"{o['idea']} {o['correlation']:+.2f}"
+                                  for o in pf.get("others", []) if o.get("correlation") is not None)
+                        or pf.get("note") or "n/a"))
                 lines += [f"      evidence: {e}" for e in a.evidence]
             _emit({"approvals": [asdict(a) for a in items]}, args.json, lines)
             return EXIT_OK if items else EXIT_EMPTY

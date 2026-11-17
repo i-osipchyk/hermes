@@ -23,13 +23,16 @@ def test_a_raw_idea_is_driven_to_validated_with_every_artifact_valid(proj):
 
     summary = proj.driver.run(idea)
 
-    assert summary.stopped == "owner" and "approve_forward_test" in summary.detail
-    assert proj.book.get(idea).status == "validated"
+    assert summary.stopped == "parked" and summary.approval
+    assert proj.approvals.get(summary.approval).kind == "forward_test"
+    assert proj.book.get(idea).status == "awaiting_approval"      # parked on the forward test
+    assert proj.book.get(idea).resume_status == "validated"
     for name in ("spec", "plan", "validation", "lessons"):
         assert proj.store.read(idea, name) is not None, name
     assert proj.unlocked == [f"{idea}-v1"]
     assert proj.history(idea) == [("raw", "quantified", "driver"), ("quantified", "coded", "driver"),
-                                  ("coded", "testing", "driver"), ("testing", "validated", "driver")]
+                                  ("coded", "testing", "driver"), ("testing", "validated", "driver"),
+                                  ("validated", "awaiting_approval", "driver")]
     assert summary.exit_code == 0
 
 
@@ -42,7 +45,7 @@ def test_the_run_log_is_the_audit_trail(proj):
         "run_variants", "validate", "reflect"]
     assert all({"at", "step", "role", "attempt", "outcome", "duration_s"} <= r.keys()
                for r in rows)
-    assert {r["outcome"] for r in rows} == {"verified", "done"}
+    assert {r["outcome"] for r in rows} == {"verified", "done", "parked"}
     assert rows[0]["session_id"] == "scripted"
 
 
@@ -69,7 +72,7 @@ def test_a_crash_resumes_without_repeating_what_finished(tmp_path):
     summary = proj.driver.run(idea)
 
     assert "write_spec" not in [c["step"] for c in proj.runner.calls]     # nothing repeated
-    assert summary.stopped == "owner" and proj.book.get(idea).status == "validated"
+    assert summary.stopped == "parked" and proj.book.get(idea).resume_status == "validated"
     assert [h["to"] for h in proj.book.get(idea).history] == [
         h["to"] for h in clean.book.get(clean_idea).history]
 
@@ -115,7 +118,7 @@ def test_max_steps_stops_resumably(proj):
     first = proj.driver.run(idea, max_steps=3)
     assert first.stopped == "max_steps" and first.exit_code == 0 and len(first.steps) == 3
     second = proj.driver.run(idea)
-    assert second.stopped == "owner" and proj.book.get(idea).status == "validated"
+    assert second.stopped == "parked" and proj.book.get(idea).resume_status == "validated"
 
 
 def test_step_runs_exactly_one(proj):
@@ -144,7 +147,7 @@ def test_the_token_limit_pauses_and_a_later_run_picks_up(proj):
     assert proj.run_log(idea)[-1]["outcome"] == "paused"
     assert proj.store.read(idea, "spec") is not None                  # finished work is intact
     proj.runner.scripts[("quant", "write_plan")] = good
-    assert proj.driver.run(idea).stopped == "owner"
+    assert proj.driver.run(idea).stopped == "parked"
 
 
 def test_a_dry_run_runs_no_role_and_changes_nothing(proj):
@@ -175,8 +178,9 @@ def test_a_pending_approval_stops_the_driver_naming_it_and_answering_resumes(pro
     assert proj.runner.calls[-1]["step"] != "write_plan"
 
     proj.approvals.answer(approval.id, "approved", "ok")
-    assert proj.driver.run(idea).stopped == "owner"
-    assert proj.book.get(idea).status == "validated"
+    nxt = proj.driver.run(idea)
+    assert nxt.stopped == "parked" and proj.approvals.get(nxt.approval).kind == "forward_test"
+    assert proj.book.get(idea).resume_status == "validated"
 
 
 def test_the_prompt_carries_the_step_and_the_context_pack(proj):

@@ -24,8 +24,9 @@ verifies what each role wrote.
 ## What `run` tells you
 
 It stops, never waits. Exit `0`: finished, parked on an approval (it names it), reached `--until`
-or `--max-steps` (run again to resume), or `owner` (a validated idea waits for the forward-test
-decision). Exit `2`: **stalled** — a role failed verification three times and the idea parked on an
+or `--max-steps` (run again to resume), or `owner` (the driver needs a decision only you can make). A validated idea with a reflection
+parks a `forward_test` approval for you, with a digest: the numbers, the holdout against its bar, and
+how it correlates with the ideas already validated. Exit `2`: **stalled** — a role failed verification three times and the idea parked on an
 `other` approval; read `research/ideas/<id>/run.jsonl` and the artifact it names. Exit `3`:
 **paused** on the subscription limit; run again later, nothing is repeated.
 

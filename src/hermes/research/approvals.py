@@ -42,6 +42,8 @@ class Approval:
     recommendation: str
     evidence: list[str] = field(default_factory=list)       # paths
     estimate: dict | None = None                            # phase 4 fills it for `advisor`
+    digest: dict | None = None                              # a computed summary to decide on
+                                                            # (`forward_test`: numbers, portfolio)
     branch: str | None = None                               # for dev_merge
     status: str = "pending"                                 # pending | approved | denied
     created_at: str = ""
@@ -100,7 +102,7 @@ class ApprovalBook:
 
     def park(self, idea: str, kind: str, question: str, recommendation: str, *,
              evidence: list[str] | None = None, estimate: dict | None = None,
-             branch: str | None = None) -> Approval:
+             branch: str | None = None, digest: dict | None = None) -> Approval:
         """Create the approval and park the idea on it (one history entry)."""
         if kind not in KINDS:
             raise ValueError(f"unknown approval kind {kind!r}. Known: {', '.join(KINDS)}")
@@ -110,7 +112,7 @@ class ApprovalBook:
         approval = Approval(
             id=uuid.uuid4().hex[:8], idea=target.id, kind=kind, question=question,
             recommendation=recommendation, evidence=list(evidence or []), estimate=estimate,
-            branch=branch, created_at=datetime.now(UTC).isoformat())
+            digest=digest, branch=branch, created_at=datetime.now(UTC).isoformat())
         # park first: if the idea cannot be parked, no approval is left behind
         self.ideas.update(target.id, status="awaiting_approval", approval_id=approval.id,
                           reason=f"{kind}: {question}")

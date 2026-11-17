@@ -53,7 +53,8 @@ DEFAULT_MAX_ATTEMPTS = 3          # 1 try + 2 retries
 # Steps the driver performs itself: a library call, no agent.
 TRANSITION_STEPS = {"mark_quantified": "quantified", "mark_coded": "coded",
                     "mark_testing": "testing", "resume_from_infra": "quantified"}
-_DRIVER_STEPS = (*TRANSITION_STEPS, "reject_idea", "unlock_holdout", "check_data")
+_DRIVER_STEPS = (*TRANSITION_STEPS, "reject_idea", "unlock_holdout", "check_data",
+                 "request_forward_test")
 
 
 @contextmanager
@@ -151,7 +152,7 @@ class Driver:
     def next(self, idea_id: str) -> Action | None:
         idea = self.book.get(idea_id)
         return next_action(idea, self.store, ran_variants=ran_variants(self.ledger, idea.id),
-                           strategies_dir=self.cfg.strategies_dir)
+                           strategies_dir=self.cfg.strategies_dir, approvals=self.approvals)
 
     def run(self, idea_id: str, *, until: str | None = None, max_steps: int | None = None,
             dry_run: bool = False) -> RunSummary:
@@ -198,7 +199,8 @@ class Driver:
         ran = ran_variants(self.ledger, idea.id)
         for _ in range(10):
             act = next_action(idea, self.store, ran_variants=ran,
-                              strategies_dir=self.cfg.strategies_dir)
+                              strategies_dir=self.cfg.strategies_dir,
+                              approvals=self.approvals)
             if act is None or idea.status == "awaiting_approval":
                 break
             summary.steps.append({"step": act.step, "role": act.role, "outcome": "would"})
@@ -264,9 +266,24 @@ class Driver:
             "detail": check.summary()})
         return None
 
+    def _request_forward_test(self, idea_id: str) -> dict:
+        """Park the owner's decision on a validated idea with a computed digest: the numbers, the
+        Researcher's reading, and whether it is a new bet or one already in the book."""
+        from .forward_digest import build_forward_digest, forward_question
+
+        digest = build_forward_digest(idea_id, book=self.book, store=self.store,
+                                      ledger=self.ledger)
+        a = self.approvals.park(idea_id, "forward_test", forward_question(digest),
+                                digest["recommendation"], evidence=digest["evidence"],
+                                digest=digest)
+        return {"step": "request_forward_test", "role": "driver", "outcome": "parked",
+                "approval": a.id, "detail": f"forward_test approval {a.id}: {a.question}"}
+
     def _transition(self, idea_id: str, act: Action) -> dict | None:
         if act.step == "check_data":
             return self._check_data(idea_id)
+        if act.step == "request_forward_test":
+            return self._request_forward_test(idea_id)
         if act.step in TRANSITION_STEPS:
             self.book.update(idea_id, status=TRANSITION_STEPS[act.step],
                              reason=f"driver: {act.step}")

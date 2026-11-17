@@ -133,7 +133,7 @@ def test_blocked_and_decided_ideas(book, store):
     validated = _at(book, "validated")
     assert _act(validated, store) == ("researcher", "reflect")
     store.write(validated.id, "lessons", Lessons(outcome="x"), role="researcher")
-    assert _act(validated, store) == ("owner", "approve_forward_test")
+    assert _act(validated, store) == ("driver", "request_forward_test")
     assert _act(_at(book, "parked"), store) is None
     assert _act(_at(book, "ready_to_forward_test"), store) is None
 

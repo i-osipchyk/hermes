@@ -54,8 +54,16 @@ def _code_action(idea: Any, plan: Any, store: Any, strategies_dir: Path | str) -
     return None
 
 
+def _forward_declined(approvals: Any, idea_id: str) -> bool:
+    """The owner has already said no to a forward test of this idea: do not ask again."""
+    return approvals is not None and any(
+        a.kind == "forward_test" and a.status == "denied"
+        for a in approvals.all(idea=idea_id))
+
+
 def next_action(idea: Any, store: Any, *, ran_variants: set[str] | None = None,
-                strategies_dir: Path | str = "strategies") -> Action | None:
+                strategies_dir: Path | str = "strategies",
+                approvals: Any = None) -> Action | None:
     """The next step for ``idea``, or None when nothing is waiting on any role."""
     s = idea.status
     spec = store.read(idea.id, "spec")
@@ -115,8 +123,9 @@ def next_action(idea: Any, store: Any, *, ran_variants: set[str] | None = None,
     if s in ("validated", "rejected"):
         if lessons is None:
             return Action("researcher", "reflect", (), ("lessons.json",))
-        if s == "validated":
-            return Action("owner", "approve_forward_test", ("lessons.json",), ())
+        if s == "validated" and not _forward_declined(approvals, idea.id):
+            return Action("driver", "request_forward_test", ("lessons.json",),
+                          ("a forward_test approval",))
     return None
 
 
@@ -138,7 +147,7 @@ def status_report(book: Any, store: Any, approvals: Any, ledger: Any,
         if not idea.is_open and idea.status != "validated":
             continue
         act = next_action(idea, store, ran_variants=ran_variants(ledger, idea.id),
-                          strategies_dir=strategies_dir)
+                          strategies_dir=strategies_dir, approvals=approvals)
         if act is not None:
             open_rows.append({"idea": idea.id, "title": idea.title, "status": idea.status,
                               "next_action": act.to_dict()})

@@ -40,6 +40,13 @@ survive a crash or a token limit, and never decide for the owner.
   analysis already has them), then fills `validation.json`. Without that the first fill says
   "not measured", the Validator says `continue`, and the Quant amends a plan that was fine. The null
   axis replays the backtest `null_n` times, so this is the costly part of the step.
+- **The owner's forward-test decision is parked, not left for the owner to find.** For a
+  validated idea with a reflection the driver parks a `forward_test` approval carrying a computed
+  digest (tier, DSR, `N_eff`, holdout PSR against its bar and earlier looks, the Researcher's
+  reading, and the correlation of the candidate with every other validated idea) and a
+  rule-based recommendation (approve / review as redundant / do not approve: no holdout, or
+  validated before one existed). A denial returns the idea to `validated` and is not asked again.
+  Approval sets `ready_to_forward_test`, which is a suggestion: Hermes has no live venue.
 - **Code is read before it is trusted.** After the Quant writes a strategy the Validator reads it
   against the spec (`review_code`), approves or objects, the Quant fixes (`fix_strategy`), and it is
   read again until approved; five rounds of objections park the idea for the owner. An approval is
