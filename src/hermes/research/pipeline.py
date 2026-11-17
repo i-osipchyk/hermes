@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from .artifacts import validate_spec, variants_hash
+from .code_review import code_state
 from .data_check import read_data_check
 from .dev_flow import read_extensions
 from .ideas import lacks_source_link
@@ -40,7 +41,21 @@ def _sent_back(plan: Any) -> bool:
     return bool(plan and not _locked(plan) and plan.review.get("objections"))
 
 
-def next_action(idea: Any, store: Any, *, ran_variants: set[str] | None = None) -> Action | None:
+def _code_action(idea: Any, plan: Any, store: Any, strategies_dir: Path | str) -> Action | None:
+    """What the code needs before the idea may move on: a file, a fix, or a reading."""
+    st = code_state(idea, plan, store, strategies_dir)
+    if st.missing:
+        return Action("quant", "write_strategy", ("spec.json", "plan.json"), ())
+    if st.objected:
+        return Action("quant", "fix_strategy", ("code_review.json",), ())
+    if st.pending:
+        return Action("validator", "review_code", ("spec.json", "strategy"),
+                      ("code_review.json",))
+    return None
+
+
+def next_action(idea: Any, store: Any, *, ran_variants: set[str] | None = None,
+                strategies_dir: Path | str = "strategies") -> Action | None:
     """The next step for ``idea``, or None when nothing is waiting on any role."""
     s = idea.status
     spec = store.read(idea.id, "spec")
@@ -62,9 +77,12 @@ def next_action(idea: Any, store: Any, *, ran_variants: set[str] | None = None) 
             return Action("quant", "write_plan", ("spec.json",), ("plan.json",))
         if not _locked(plan):
             return Action("validator", "review_plan", ("plan.json",), ("plan.json",))
+        if s == "quantified" and not idea.strategy:
+            return Action("quant", "write_strategy", ("spec.json", "plan.json"), ())
+        review = _code_action(idea, plan, store, strategies_dir)
+        if review is not None:                           # code is read before it is trusted
+            return review
         if s == "quantified":
-            if not idea.strategy:
-                return Action("quant", "write_strategy", ("spec.json", "plan.json"), ())
             return Action("quant", "mark_coded", (), ())
         return Action("quant", "mark_testing", ("plan.json",), ())
     if s == "needs_infra":
@@ -84,6 +102,9 @@ def next_action(idea: Any, store: Any, *, ran_variants: set[str] | None = None) 
             return Action("driver", "reject_idea", ("validation.json",), ())
         if verdict == "ready_for_unlock":
             return Action("driver", "unlock_holdout", ("validation.json",), ("holdout.json",))
+        review = _code_action(idea, plan, store, strategies_dir)
+        if review is not None and review.step != "write_strategy":   # edited or new since review
+            return review
         if unrun:
             return Action("quant", "run_variants", ("plan.json",), ("trials.json",))
         if verdict == "continue":
@@ -105,7 +126,8 @@ def ran_variants(ledger: Any, idea_id: str) -> set[str]:
 
 
 def status_report(book: Any, store: Any, approvals: Any, ledger: Any,
-                  thesis_path: Path = DEFAULT_THESIS_PATH) -> dict:
+                  thesis_path: Path = DEFAULT_THESIS_PATH,
+                  strategies_dir: Path | str = "strategies") -> dict:
     """The backlog by status, what waits on the owner, what needs reflecting, the thesis, and
     each open idea's next action."""
     ideas = book.all()
@@ -115,7 +137,8 @@ def status_report(book: Any, store: Any, approvals: Any, ledger: Any,
                                              i.created_at or "", i.id)):
         if not idea.is_open and idea.status != "validated":
             continue
-        act = next_action(idea, store, ran_variants=ran_variants(ledger, idea.id))
+        act = next_action(idea, store, ran_variants=ran_variants(ledger, idea.id),
+                          strategies_dir=strategies_dir)
         if act is not None:
             open_rows.append({"idea": idea.id, "title": idea.title, "status": idea.status,
                               "next_action": act.to_dict()})

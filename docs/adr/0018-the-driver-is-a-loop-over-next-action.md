@@ -35,6 +35,13 @@ survive a crash or a token limit, and never decide for the owner.
   `validation.json` read-only; the store refuses to write a sealed file (an atomic replace would
   otherwise ignore the mode). A new round unseals through the sanctioned path (`amend_plan`,
   `write_mechanical`), and `amend_plan` archives the old verdict as `validation.round<N>.json`.
+- **Code is read before it is trusted.** After the Quant writes a strategy the Validator reads it
+  against the spec (`review_code`), approves or objects, the Quant fixes (`fix_strategy`), and it is
+  read again until approved; five rounds of objections park the idea for the owner. An approval is
+  of one file's bytes (`strategy_hash`, siblings included), recorded in `code_review.json` with a
+  hash the CLI computes, so an edit after approval is unreviewed and a *trial* run of it is refused
+  (`hermes run --idea`; diagnostics stay free). The same applies in `testing` (a mid-test bug fix,
+  a variant's own file). It is a reading, not a proof: the Validator cannot run the code.
 - **Developer extensions are classified mechanically.** The diff, not the Developer, decides
   `dev_merge` or `engine_semantics` (any engine path: backtest, execution, core, indicators, the
   holdout/unlock/idea/artifact/approval guards). Merge happens on `hermes pipeline answer … approve`,

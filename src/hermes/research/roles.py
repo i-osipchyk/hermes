@@ -30,6 +30,7 @@ STEP_ROLE = {
     "write_spec": "researcher", "add_source": "researcher", "reflect": "researcher",
     "write_plan": "quant", "write_strategy": "quant", "run_variants": "quant",
     "amend_plan": "quant", "review_plan": "validator", "validate": "validator",
+    "review_code": "validator", "fix_strategy": "quant",
     "build_infra": "developer",
 }
 # What a stopped-by-the-subscription message looks like. The headless CLI's exact behaviour at

@@ -142,13 +142,24 @@ class Lessons:
     schema_version: int = SCHEMA_VERSION
 
 
+@dataclass
+class CodeReview:
+    """``code_review.json`` — the Validator's reading of each strategy file against the spec.
+    Append-only: ``{strategy, hash, approved, objections, reviewer, at}``. An approval is of one
+    file's bytes (``hash``), so an edit afterwards is unreviewed again."""
+
+    reviews: list[dict] = field(default_factory=list)
+    schema_version: int = SCHEMA_VERSION
+
+
 _TYPES: dict[str, type] = {"spec": Spec, "plan": Plan, "validation": Validation,
-                           "lessons": Lessons}
+                           "lessons": Lessons, "code_review": CodeReview}
 _WRITERS: dict[str, tuple[str, ...]] = {
     "spec": ("researcher", "quant"),
     "plan": ("quant", "validator"),
     "validation": ("validator",),
     "lessons": ("researcher",),
+    "code_review": ("validator",),
 }
 
 

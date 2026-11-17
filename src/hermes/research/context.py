@@ -30,6 +30,7 @@ def build_context(idea_id: str, *, book: Any, store: Any, ledger: Any, registry:
     spec = store.read(idea.id, "spec")
     plan = store.read(idea.id, "plan")
     validation = store.read(idea.id, "validation")
+    code_review = store.read(idea.id, "code_review")
 
     runs = [e for e in ledger.entries() if e.meta.idea == idea.id]
     plan_section = None
@@ -81,6 +82,7 @@ def build_context(idea_id: str, *, book: Any, store: Any, ledger: Any, registry:
         "spec": asdict(spec) if spec else None,
         "data": read_data_check(store.root, idea.id),
         "plan": plan_section,
+        "code_review": asdict(code_review) if code_review else None,
         "trials": trials,
         "validation": asdict(validation) if validation else None,
         "holdout": holdout,

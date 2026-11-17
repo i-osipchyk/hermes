@@ -1,0 +1,245 @@
+"""The code review loop: the Validator reads a strategy against the spec, the Quant fixes, it is
+read again — until the file as it now is has been approved. Approvals are of one file's bytes,
+so a later edit is unreviewed and a trial of it is refused."""
+
+import json
+
+import pytest
+
+from hermes.cli import EXIT_ERR, EXIT_OK, main
+from hermes.research.artifacts import ArtifactPermission, ArtifactStore
+from hermes.research.code_review import (
+    MAX_CODE_ROUNDS,
+    code_state,
+    open_objections,
+    record_review,
+    rounds,
+    strategy_names,
+)
+from hermes.research.ideas import IdeaBook
+from tests.artifact_helpers import good_plan
+from tests.pipeline_helpers import Project
+
+
+@pytest.fixture
+def lab(tmp_path):
+    book = IdeaBook(tmp_path / "ideas.json", holdout_dir=tmp_path / "ideas")
+    idea = book.add("x", source="discretionary")
+    book.update(idea.id, strategy="s1")
+    sdir = tmp_path / "strategies" / "fam"
+    sdir.mkdir(parents=True)
+    (sdir / "s1.py").write_text("# v1\n")
+    return book, ArtifactStore(book.ideas_dir), idea.id, tmp_path / "strategies"
+
+
+def _state(lab, plan=None):
+    book, store, iid, sdir = lab
+    return code_state(book.get(iid), plan, store, sdir)
+
+
+def _review(lab, name="s1", *, approved=True, objections=(), role="validator"):
+    book, store, iid, sdir = lab
+    return record_review(store, iid, name, sdir, approved=approved,
+                         objections=list(objections), reviewer="v", role=role)
+
+
+def test_a_file_nobody_has_read_is_pending_and_a_missing_one_is_missing(lab):
+    assert _state(lab).pending == ["s1"] and not _state(lab).ready
+    book, store, iid, sdir = lab
+    book.update(iid, strategy="ghost")
+    assert _state(lab).missing == ["ghost"]
+
+
+def test_approval_is_of_the_bytes_so_an_edit_is_unreviewed_again(lab):
+    _review(lab)
+    assert _state(lab).approved == ["s1"] and _state(lab).ready
+    (lab[3] / "fam" / "s1.py").write_text("# v2, edited after approval\n")
+    assert _state(lab).pending == ["s1"] and not _state(lab).ready
+
+
+def test_objections_are_open_until_the_file_changes(lab):
+    _review(lab, approved=False, objections=["exit uses the high of the current bar"])
+    assert _state(lab).objected == ["s1"]
+    assert open_objections(lab[1], lab[2], "s1", lab[3]) == ["exit uses the high of the current bar"]
+    (lab[3] / "fam" / "s1.py").write_text("# v2 fixed\n")
+    assert _state(lab).pending == ["s1"]                       # needs reading again
+    assert rounds(lab[1], lab[2], "s1") == 1
+
+
+def test_a_review_is_all_or_nothing_in_its_shape(lab):
+    with pytest.raises(ValueError, match="objection"):
+        _review(lab, approved=False, objections=[])
+    with pytest.raises(ValueError, match="not both"):
+        _review(lab, approved=True, objections=["x"])
+
+
+def test_only_the_validator_writes_a_review(lab):
+    with pytest.raises(ArtifactPermission):
+        _review(lab, role="quant")
+
+
+def test_a_variant_may_name_its_own_strategy_file_and_it_is_reviewed_too(lab):
+    book, store, iid, sdir = lab
+    (sdir / "fam" / "s2.py").write_text("# the regime-filtered variant\n")
+    plan = good_plan()
+    plan.variants[1]["strategy"] = "s2"
+    assert strategy_names(book.get(iid), plan) == ["s1", "s2"]
+    _review(lab)
+    assert _state(lab, plan).pending == ["s2"] and not _state(lab, plan).ready
+
+
+# --- the CLI ------------------------------------------------------------------------
+
+
+@pytest.fixture
+def cli(lab, tmp_path, monkeypatch):
+    monkeypatch.setenv("HERMES_IDEAS_DIR", str(tmp_path / "ideas"))
+    book, store, iid, sdir = lab
+    common = ["--ideas-file", str(tmp_path / "ideas.json"), "--ideas-dir", str(tmp_path / "ideas"),
+              "--dir", str(sdir), "--approvals-file", str(tmp_path / "approvals.json")]
+    return iid, common
+
+
+def test_review_code_records_the_hash_of_the_file_as_it_is(lab, cli, capsys, monkeypatch):
+    iid, common = cli
+    monkeypatch.setenv("HERMES_ROLE", "validator")
+    assert main(["pipeline", "review-code", iid, "--approve", *common, "--json"]) == EXIT_OK
+    out = json.loads(capsys.readouterr().out)
+    assert out["approved"] and len(out["hash"]) == 16
+    assert _state(lab).ready
+
+
+def test_review_code_needs_exactly_one_of_approve_or_object(lab, cli, capsys, monkeypatch):
+    iid, common = cli
+    monkeypatch.setenv("HERMES_ROLE", "validator")
+    for extra in ([], ["--approve", "--object", "x"]):
+        assert main(["pipeline", "review-code", iid, *extra, *common]) == EXIT_ERR
+        assert "exactly one" in capsys.readouterr().err
+
+
+def test_a_quant_cannot_review_its_own_code(lab, cli, capsys, monkeypatch):
+    iid, common = cli
+    monkeypatch.setenv("HERMES_ROLE", "quant")
+    assert main(["pipeline", "review-code", iid, "--approve", *common]) == EXIT_ERR
+    assert "validator" in capsys.readouterr().err
+
+
+# --- a trial of unreviewed code is refused -------------------------------------------
+
+
+def _run_args(iid, strategies, *extra):
+    return ["run", "s1", "--idea", iid, "--dir", str(strategies), *extra]
+
+
+def test_a_trial_of_code_changed_since_review_is_refused_but_a_diagnostic_is_not(
+        lab, cli, capsys, monkeypatch):
+    from hermes.cli import _check_code_approved
+
+    iid, _ = cli
+    sdir = lab[3]
+    _review(lab)
+
+    class Args:
+        idea, diagnostic = iid, False
+
+    class Entry:
+        name, path = "s1", sdir / "fam" / "s1.py"
+
+    _check_code_approved(Args, Entry)                              # approved as it is: fine
+    Entry.path.write_text("# v2 edited\n")
+    with pytest.raises(SystemExit, match="changed since the last review"):
+        _check_code_approved(Args, Entry)
+    Args.diagnostic = True
+    _check_code_approved(Args, Entry)                              # a diagnostic stays free
+
+
+def test_an_idea_with_no_code_review_is_unchanged(lab, cli):
+    from hermes.cli import _check_code_approved
+
+    iid, _ = cli
+
+    class Args:
+        idea, diagnostic = iid, False
+
+    class Entry:
+        name, path = "s1", lab[3] / "fam" / "s1.py"
+
+    _check_code_approved(Args, Entry)                              # legacy / manual: no review file
+
+
+# --- the loop in the driver ---------------------------------------------------------
+
+
+def _loop_project(tmp_path, objections_before_approval):
+    proj = Project(tmp_path)
+    state = {"reviews": 0, "fixes": 0}
+
+    def review(idea, prompt):
+        state["reviews"] += 1
+        strategy = proj.book.get(idea).strategy
+        if state["reviews"] <= objections_before_approval:
+            record_review(proj.store, idea, strategy, proj.tmp / "strategies", approved=False,
+                          objections=[f"round {state['reviews']}: the exit peeks at the next bar"],
+                          reviewer="v")
+        else:
+            record_review(proj.store, idea, strategy, proj.tmp / "strategies", approved=True,
+                          objections=[], reviewer="v")
+
+    def fix(idea, prompt):
+        state["fixes"] += 1
+        state["prompt"] = prompt
+        path = proj.tmp / "strategies" / "s1.py"
+        path.write_text(path.read_text() + f"# fix {state['fixes']}\n")
+
+    proj.runner.scripts[("validator", "review_code")] = review
+    proj.runner.scripts[("quant", "fix_strategy")] = fix
+    return proj, state
+
+
+def test_code_goes_round_the_loop_until_it_is_approved_then_testing_starts(tmp_path):
+    proj, state = _loop_project(tmp_path, objections_before_approval=2)
+    idea = proj.idea()
+
+    summary = proj.driver.run(idea, until="run_variants")
+
+    assert summary.stopped == "until"
+    assert (state["reviews"], state["fixes"]) == (3, 2)
+    assert proj.book.get(idea).status == "testing"
+    steps = [r["step"] for r in proj.run_log(idea) if r["role"] != "driver"]
+    assert steps[steps.index("write_strategy"):] == [
+        "write_strategy", "review_code", "fix_strategy", "review_code", "fix_strategy",
+        "review_code"]
+    assert "the exit peeks at the next bar" in state["prompt"]      # the Quant is told what to fix
+
+
+def test_a_fix_that_changes_nothing_is_not_accepted(tmp_path):
+    proj, state = _loop_project(tmp_path, objections_before_approval=1)
+    proj.runner.scripts[("quant", "fix_strategy")] = lambda i, p: None
+    idea = proj.idea()
+
+    summary = proj.driver.run(idea)
+
+    assert summary.stopped == "stalled" and "unchanged" in summary.detail
+
+
+def test_a_loop_that_never_converges_parks_for_the_owner(tmp_path):
+    proj, state = _loop_project(tmp_path, objections_before_approval=99)
+    idea = proj.idea()
+
+    summary = proj.driver.run(idea, max_steps=60)
+
+    assert summary.stopped == "stalled" and "did not converge" in summary.detail
+    assert state["reviews"] == MAX_CODE_ROUNDS and proj.book.get(idea).status != "testing"
+    assert proj.approvals.all(pending_only=True)
+
+
+def test_an_edit_during_testing_is_read_again_before_the_next_run(tmp_path):
+    proj, state = _loop_project(tmp_path, objections_before_approval=0)
+    idea = proj.idea()
+    proj.driver.run(idea, until="run_variants")
+    path = proj.tmp / "strategies" / "s1.py"
+    path.write_text(path.read_text() + "# a bug fix mid-test\n")
+
+    act = proj.driver.next(idea)
+
+    assert (act.role, act.step) == ("validator", "review_code")

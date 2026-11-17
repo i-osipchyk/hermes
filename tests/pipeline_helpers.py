@@ -61,6 +61,7 @@ class Project:
             ("validator", "review_plan"):
                 lambda i, p: self.store.approve_plan(i, reviewer="v"),
             ("quant", "write_strategy"): self._write_strategy,
+            ("validator", "review_code"): self._review_code,
             ("quant", "run_variants"): self._run_variants,
             ("validator", "validate"): lambda i, p: self.store.write(i, "validation", Validation(
                 verdict=self.recommendation, rationale="the gate reads as recommended",
@@ -70,6 +71,11 @@ class Project:
             ("researcher", "reflect"): lambda i, p: self.store.write(
                 i, "lessons", Lessons(outcome="done")),
         }
+
+    def _review_code(self, idea, prompt):
+        from hermes.research.code_review import record_review
+        record_review(self.store, idea, self.book.get(idea).strategy, self.tmp / "strategies",
+                      approved=True, objections=[], reviewer="v")
 
     def _write_strategy(self, idea, prompt):
         (self.tmp / "strategies" / "s1.py").write_text("# strategy\n")

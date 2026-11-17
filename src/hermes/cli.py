@@ -399,6 +399,30 @@ def _check_variant(args: argparse.Namespace) -> None:
             f"— and is reviewed again. Use --diagnostic to explain without counting")
 
 
+def _check_code_approved(args: argparse.Namespace, entry) -> None:
+    """For an idea the pipeline reviews, a *trial* runs only code the Validator has read: an edit
+    after approval (a bug fix mid-test, a new variant file) is unreviewed until it is read
+    again. Diagnostics stay free, so the Quant can try a fix before asking for the review.
+    An idea with no code_review.json (a manual or legacy one) is unchanged."""
+    if not args.idea or args.diagnostic:
+        return
+    from .research.artifacts import ArtifactStore
+    from .research.ledger import strategy_hash
+    from .research.reads import default_ideas_dir
+
+    cr = ArtifactStore(default_ideas_dir()).read(args.idea, "code_review")
+    if cr is None:
+        return
+    h = strategy_hash(entry.path)
+    mine = [r for r in cr.reviews if r.get("strategy") == entry.name and r.get("hash") == h]
+    if not mine or not mine[-1].get("approved"):
+        raise SystemExit(
+            f"hermes: {entry.name} has not been approved by the code review as it is now "
+            f"({'objections are open' if mine else 'it changed since the last review'}). A trial "
+            f"of unreviewed code is refused; ask the Validator (`hermes pipeline review-code`), "
+            f"or use --diagnostic to explain without counting")
+
+
 def _check_advisor_gate(args: argparse.Namespace, bt, ledger) -> None:
     """A billed advisor run for an idea (or by a pipeline role) needs an approved advisor
     approval for this model whose estimated ``high`` is not spent (phase 4 §5). A human running
@@ -443,6 +467,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         return cmd_run_universe(args)
     _check_variant(args)
     entry, bt, key = _build(args)
+    _check_code_approved(args, entry)
     ledger = RunLedger(args.runs_dir)
 
     cached = None if args.no_cache else ledger.load(key)
@@ -1212,7 +1237,8 @@ def cmd_pipeline(args: argparse.Namespace) -> int:
     action = args.pipeline_action
     try:
         if action == "status":
-            rep = status_report(book, store, approvals, ledger, args.thesis_file)
+            rep = status_report(book, store, approvals, ledger, args.thesis_file,
+                                strategies_dir=Path(args.dir))
             lines = ["backlog  " + "  ".join(f"{k} {v}" for k, v in rep["by_status"].items() if v),
                      f"pending approvals  {len(rep['pending_approvals'])}",
                      f"awaiting reflection  {len(rep['awaiting_reflection'])}",
@@ -1295,6 +1321,23 @@ def cmd_pipeline(args: argparse.Namespace) -> int:
 
         if action == "validate":
             return _pipeline_validate(args, book, store, ledger)
+
+        if action == "review-code":
+            from .research.code_review import record_review
+            idea = book.get(args.idea)
+            if bool(args.approve) == bool(args.object):
+                raise SystemExit("hermes: give exactly one of --approve or --object <text>")
+            name = args.strategy or idea.strategy
+            if not name:
+                raise SystemExit(f"hermes: {idea.id} has no strategy; pass --strategy <name>")
+            cr = record_review(store, idea.id, name, Path(args.dir), approved=args.approve,
+                               objections=args.object or [], reviewer=args.reviewer)
+            last = cr.reviews[-1]
+            _emit(last, args.json, [f"{idea.id}  {name}  "
+                                    + ("approved" if args.approve else
+                                       f"{len(args.object)} objection(s) recorded")
+                                    + f"  (file {last['hash']})"])
+            return EXIT_OK
 
         if action == "data-check":
             from .research.data_check import check_spec_data, real_probe
@@ -1618,14 +1661,21 @@ def build_parser() -> argparse.ArgumentParser:
         ("run", "drive one idea to a verdict: next action, role, verify, repeat"),
         ("step", "drive exactly one step"),
         ("validate", "fill validation.json's computed fields and recommendation"),
+        ("review-code", "the Validator's reading of a strategy file against the spec"),
         ("data-check", "can the data the spec names be had? prints; the driver records it"),
         ("extension", "the Developer's record of what its branch adds"),
         ("estimate-advisor", "the cost of an advisor variant, computed (and optionally parked)"),
     ]:
         q = psub.add_parser(name, help=helptext)
         if name in ("context", "reopen", "write", "approve-plan", "amend-plan", "run", "step",
-                    "validate", "data-check", "extension", "estimate-advisor"):
+                    "validate", "data-check", "review-code", "extension", "estimate-advisor"):
             q.add_argument("idea", help="idea id or unique prefix")
+        if name == "review-code":
+            q.add_argument("--strategy", help="strategy name (default: the idea's)")
+            q.add_argument("--approve", action="store_true")
+            q.add_argument("--object", action="append", metavar="TEXT",
+                           help="an objection (repeatable); the Quant fixes, then it is re-read")
+            q.add_argument("--reviewer", default="validator")
         if name == "data-check":
             q.add_argument("--probe", action="store_true",
                            help="fetch a week of bars from each reachable source to confirm")

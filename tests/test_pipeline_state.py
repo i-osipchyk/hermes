@@ -8,6 +8,7 @@ import pytest
 
 from hermes.research.approvals import ApprovalBook
 from hermes.research.artifacts import ArtifactStore, Lessons, Validation
+from hermes.research.code_review import record_review
 from hermes.research.ideas import IdeaBook, IllegalTransition
 from hermes.research.ledger import RunLedger
 from hermes.research.pipeline import Action, next_action, status_report
@@ -73,7 +74,7 @@ def test_a_book_idea_with_a_spec_but_no_link_needs_a_source_before_it_is_quantif
     assert _act(book.get(idea.id), store) == ("driver", "check_data")
 
 
-def test_a_quantified_idea_walks_plan_review_strategy_and_coding(book, store):
+def test_a_quantified_idea_walks_plan_review_strategy_and_coding(book, store, tmp_path):
     idea = _at(book, "quantified")
     assert _act(idea, store) == ("quant", "write_plan")
     store.write(idea.id, "plan", good_plan(), role="quant")
@@ -83,7 +84,12 @@ def test_a_quantified_idea_walks_plan_review_strategy_and_coding(book, store):
     idea = _at(book, "quantified", strategy="s")
     store.write(idea.id, "plan", good_plan(), role="quant")
     store.approve_plan(idea.id, reviewer="v", role="validator")
-    assert _act(idea, store) == ("quant", "mark_coded")
+    assert _act(idea, store, strategies_dir=tmp_path) == ("quant", "write_strategy")   # no file
+    (tmp_path / "s.py").write_text("# strategy\n")
+    assert _act(idea, store, strategies_dir=tmp_path) == ("validator", "review_code")
+    record_review(store, idea.id, "s", tmp_path, approved=True, objections=[], reviewer="v",
+                  role="validator")
+    assert _act(idea, store, strategies_dir=tmp_path) == ("quant", "mark_coded")
 
 
 def test_a_coded_idea_with_a_locked_plan_is_ready_to_start_testing(book, store):

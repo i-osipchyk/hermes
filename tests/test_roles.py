@@ -58,6 +58,13 @@ def test_the_validator_may_read_and_judge_but_not_run_trials():
         assert f"Bash(.venv/bin/hermes {sub}:*)" in v.tools_deny, sub
 
 
+def test_only_the_validator_may_record_a_code_review():
+    assert "Bash(hermes pipeline review-code:*)" in load_role("validator").tools_allow
+    for role in ("quant", "researcher"):
+        assert "Bash(hermes pipeline review-code:*)" in load_role(role).tools_deny, role
+        assert "Bash(.venv/bin/hermes pipeline review-code:*)" in load_role(role).tools_deny, role
+
+
 def test_the_decisions_that_belong_to_other_roles_are_denied_by_name():
     q, r = load_role("quant"), load_role("researcher")
     for sub in ("holdout", "pipeline approve-plan", "pipeline answer", "pipeline validate"):

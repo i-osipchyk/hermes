@@ -33,6 +33,7 @@ from .artifacts import (
     validate_spec,
     validate_validation,
 )
+from .code_review import MAX_CODE_ROUNDS, code_state, rounds
 from .context import build_context, render_context
 from .data_check import DataCheck, check_spec_data, write_data_check
 from .dev_flow import DevFlow, ExtensionLimit
@@ -145,7 +146,8 @@ class Driver:
 
     def next(self, idea_id: str) -> Action | None:
         idea = self.book.get(idea_id)
-        return next_action(idea, self.store, ran_variants=ran_variants(self.ledger, idea.id))
+        return next_action(idea, self.store, ran_variants=ran_variants(self.ledger, idea.id),
+                           strategies_dir=self.cfg.strategies_dir)
 
     def run(self, idea_id: str, *, until: str | None = None, max_steps: int | None = None,
             dry_run: bool = False) -> RunSummary:
@@ -191,7 +193,8 @@ class Driver:
         idea = self.book.get(idea_id)
         ran = ran_variants(self.ledger, idea.id)
         for _ in range(10):
-            act = next_action(idea, self.store, ran_variants=ran)
+            act = next_action(idea, self.store, ran_variants=ran,
+                              strategies_dir=self.cfg.strategies_dir)
             if act is None or idea.status == "awaiting_approval":
                 break
             summary.steps.append({"step": act.step, "role": act.role, "outcome": "would"})
@@ -219,6 +222,15 @@ class Driver:
                           detail=override.get("detail", ""))
                 return override
             return {"step": act.step, "role": "driver", "outcome": "done"}
+        if act.step == "fix_strategy":
+            idea = self.book.get(idea_id)
+            st = code_state(idea, self.store.read(idea_id, "plan"), self.store,
+                            self.cfg.strategies_dir)
+            worst = max((rounds(self.store, idea_id, n) for n in st.objected), default=0)
+            if worst >= MAX_CODE_ROUNDS:
+                return self._stall(idea_id, act, [
+                    f"the code review did not converge: {worst} rounds of objections to "
+                    f"{', '.join(st.objected)}; read code_review.json and decide"], worst, t0)
         return self._role_step(idea_id, act, t0)
 
     def _default_data_check(self, spec: Any) -> DataCheck:
@@ -363,6 +375,20 @@ class Driver:
             missing = [v["id"] for v in (plan.variants if plan else [])
                        if v["id"] not in ran_variants(self.ledger, idea_id)]
             return [f"variants not run: {', '.join(missing)}"] if missing else []
+        if step in ("review_code", "fix_strategy"):
+            idea = self.book.get(idea_id)
+            st = code_state(idea, s.read(idea_id, "plan"), s, self.cfg.strategies_dir)
+            if st.missing:
+                return [f"strategy file(s) not found under {self.cfg.strategies_dir}: "
+                        f"{', '.join(st.missing)}"]
+            if step == "review_code" and st.pending:
+                return [f"not reviewed yet: {', '.join(st.pending)} "
+                        "(`hermes pipeline review-code <idea> --strategy <name> --approve` or "
+                        "`--object <text>`)"]
+            if step == "fix_strategy" and st.objected:
+                return [f"{', '.join(st.objected)} is unchanged since the objections; "
+                        "fix what the review asked for"]
+            return []
         if step == "validate":
             v = s.read(idea_id, "validation")
             return ["validation.json was not written"] if v is None else validate_validation(v)

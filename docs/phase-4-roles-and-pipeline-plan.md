@@ -356,3 +356,17 @@ Trigger: a role records `needs_infra` with `failure.detail` naming the missing c
   unrestricted web access is as proposed (links are recorded, not restricted); queue selection and
   the Strategist remain phase 6.
 
+
+## Addendum — code review loop (pre-phase-5, owner's request)
+
+Between `write_strategy` and `mark_coded` the Validator reads the strategy against the spec;
+the Quant fixes; repeat until the file as it is has been approved. New steps `review_code`
+(Validator) and `fix_strategy` (Quant), artifact `code_review.json` (append-only, Validator-only,
+each review carries the file hash computed by `hermes pipeline review-code`), `research/code_review.py`.
+`hermes run --idea` refuses a *trial* of code that changed since its review; a plan variant may name
+its own file in an optional `strategy` field and that file is read too. After
+`MAX_CODE_ROUNDS` (5) rounds of objections the idea parks on a `driver_stalled` approval. Limits:
+a reading, not a proof — the Validator has no `hermes run`, so behaviour that only shows when the
+code runs (trade times, trade count) is caught only if the reviewer says so in an objection. A
+follow-up worth considering is a read-only "show me the trades of a short diagnostic window"
+command for the Validator. Decision recorded in ADR-0018.

@@ -2,7 +2,7 @@
 role: quant
 model: sonnet
 tools_allow: ["Read", "Glob", "Grep", "Write(strategies/**)", "Edit(strategies/**)", "Bash(hermes:*)", "Bash(.venv/bin/hermes:*)"]
-tools_deny: ["WebSearch", "WebFetch", "Read(research/ideas/*/validation*.json)", "Bash(hermes holdout:*)", "Bash(.venv/bin/hermes holdout:*)", "Bash(hermes pipeline approve-plan:*)", "Bash(.venv/bin/hermes pipeline approve-plan:*)", "Bash(hermes pipeline answer:*)", "Bash(.venv/bin/hermes pipeline answer:*)", "Bash(hermes pipeline validate:*)", "Bash(.venv/bin/hermes pipeline validate:*)"]
+tools_deny: ["WebSearch", "WebFetch", "Read(research/ideas/*/validation*.json)", "Bash(hermes holdout:*)", "Bash(.venv/bin/hermes holdout:*)", "Bash(hermes pipeline approve-plan:*)", "Bash(.venv/bin/hermes pipeline approve-plan:*)", "Bash(hermes pipeline answer:*)", "Bash(.venv/bin/hermes pipeline answer:*)", "Bash(hermes pipeline validate:*)", "Bash(.venv/bin/hermes pipeline validate:*)", "Bash(hermes pipeline review-code:*)", "Bash(.venv/bin/hermes pipeline review-code:*)"]
 skills: ["hermes-strategy", "hermes-research"]
 writes: ["plan.json", "strategies/**"]
 ---
@@ -17,6 +17,11 @@ Start from the context pack in your prompt. Write artifacts only with
   timeframe, horizon) — a parameter nudge is not a variant. At most ≤ 3 declared parameters. A
   `decision_rule` for every variant, stated before it runs. Do not put most variants on one axis.
 - **write_strategy:** follow `hermes-strategy`; then `hermes ideas set <idea> --strategy <name>`.
+- **fix_strategy:** the Validator read your strategy and objected (the objections are in your
+  context under `code_review`). Fix what each one names in the file — do not argue in a comment —
+  and try it with `hermes run … --diagnostic` if you like. It is read again; a fix that changes
+  nothing is not accepted. A variant that needs different code may name its own file in the plan's
+  `strategy` field; that file is read too. A trial of code changed since its review is refused.
 - **run_variants:** `hermes run <name> --idea <id> --variant <variant> --note "<why>"` for every
   planned variant; `--diagnostic` for runs that only explain. Never run an unplanned variant.
 - **amend_plan:** new variants must carry a new diagnosis from the validation objections, on a
