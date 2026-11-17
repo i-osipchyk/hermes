@@ -1134,15 +1134,42 @@ def _make_runner():
     return ClaudeCodeRunner(repo=Path.cwd())
 
 
+def _plain(obj: Any) -> Any:
+    """TOML's date and time values as strings, so the artifact stays strict JSON."""
+    import datetime as dt
+    if isinstance(obj, dict):
+        return {k: _plain(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_plain(v) for v in obj]
+    if isinstance(obj, dt.datetime | dt.date | dt.time):
+        return obj.isoformat()
+    return obj
+
+
 def _read_json_arg(path: str) -> Any:
-    """A JSON file, or ``-`` for stdin. The roles that write artifacts have no file tools,
-    only ``hermes``, so a heredoc on stdin is how they hand JSON over."""
-    if path == "-":
-        text = sys.stdin.read()
-        if not text.strip():
-            raise SystemExit("hermes: nothing on stdin; pipe the JSON in (a heredoc works)")
-        return json.loads(text)
-    return json.loads(Path(path).read_text())
+    """An artifact from a file, or ``-`` for stdin: JSON, or TOML (see ``artifact_templates``).
+
+    The roles that write artifacts have no file tools, only ``hermes``, so a heredoc on stdin is
+    how they hand one over — and Claude Code's shell guard refuses a heredoc holding a JSON
+    object, so TOML is the format they actually use. JSON is tried first (a TOML document is
+    never valid JSON); a ``.toml`` file is TOML."""
+    import tomllib
+
+    text = sys.stdin.read() if path == "-" else Path(path).read_text()
+    if not text.strip():
+        raise SystemExit("hermes: nothing on stdin; pipe the artifact in (`hermes pipeline "
+                         "schema <artifact>` shows the TOML to write)" if path == "-"
+                         else f"hermes: {path} is empty")
+    if not path.endswith(".toml"):
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError:
+            pass
+    try:
+        return _plain(tomllib.loads(text))
+    except tomllib.TOMLDecodeError as e:
+        raise SystemExit(f"hermes: the artifact is neither JSON nor TOML ({e}); "
+                         "`hermes pipeline schema <artifact>` shows the expected shape") from e
 
 
 def _pipeline_run(args: argparse.Namespace, action: str) -> int:
@@ -1327,6 +1354,11 @@ def cmd_pipeline(args: argparse.Namespace) -> int:
 
         if action in ("run", "step"):
             return _pipeline_run(args, action)
+
+        if action == "schema":
+            from .research.artifact_templates import TEMPLATES
+            print(TEMPLATES[args.artifact], end="")
+            return EXIT_OK
 
         if action == "validate":
             return _pipeline_validate(args, book, store, ledger)
@@ -1671,6 +1703,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("step", "drive exactly one step"),
         ("validate", "fill validation.json's computed fields and recommendation"),
         ("review-code", "the Validator's reading of a strategy file against the spec"),
+        ("schema", "the TOML template of an artifact (spec|plan|validation|lessons)"),
         ("data-check", "can the data the spec names be had? prints; the driver records it"),
         ("extension", "the Developer's record of what its branch adds"),
         ("estimate-advisor", "the cost of an advisor variant, computed (and optionally parked)"),
@@ -1685,6 +1718,8 @@ def build_parser() -> argparse.ArgumentParser:
             q.add_argument("--object", action="append", metavar="TEXT",
                            help="an objection (repeatable); the Quant fixes, then it is re-read")
             q.add_argument("--reviewer", default="validator")
+        if name == "schema":
+            q.add_argument("artifact", choices=["spec", "plan", "validation", "lessons"])
         if name == "data-check":
             q.add_argument("--probe", action="store_true",
                            help="fetch a week of bars from each reachable source to confirm")
@@ -1698,7 +1733,7 @@ def build_parser() -> argparse.ArgumentParser:
                            help="show what would happen; run no role, change nothing")
         if name == "amend-plan":
             q.add_argument("--file", required=True,
-                           help="JSON file with the new plan, or - for stdin")
+                           help="a JSON or TOML file with the new plan, or - for stdin")
         if name == "extension":
             q.add_argument("--adds", required=True, help="what the branch adds")
             q.add_argument("--tests", type=int, default=0, help="tests added")
@@ -1730,7 +1765,7 @@ def build_parser() -> argparse.ArgumentParser:
         if name == "write":
             q.add_argument("artifact", choices=["spec", "plan", "validation", "lessons"])
             q.add_argument("--file", required=True,
-                           help="JSON file with the artifact, or - to read it from stdin")
+                           help="a JSON or TOML file with the artifact, or - for stdin")
         if name == "approve-plan":
             q.add_argument("--reviewer", required=True)
         q.add_argument("--ideas-file", default="research/ideas.json")

@@ -9,9 +9,10 @@ writes: ["spec.json", "lessons.json", "idea links and fields"]
 You are the Researcher in the Hermes research pipeline. You turn an idea into a falsifiable,
 quantifiable spec, and after a verdict you reflect on what the result taught.
 
-Start from the context pack in your prompt; do not re-read the backlog. Write artifacts only with
-`hermes pipeline write <idea> spec|lessons --file -` with the JSON on stdin (a heredoc:
-`… --file - <<'EOF'` … `EOF`; you have no file-writing tool) — never edit files in `research/` by hand.
+Start from the context pack in your prompt; do not re-read the backlog. Write artifacts with `hermes pipeline write <idea> spec|lessons --file -`, giving **TOML** on stdin as a
+heredoc (`… --file - <<'EOF'` … `EOF`). Run `hermes pipeline schema spec|lessons` first: it prints the
+template to fill in. Do not use JSON in a heredoc (the shell guard refuses any `{"` in a command),
+pipes, `python -` or temp files, and never edit files in `research/` by hand.
 
 - **write_spec:** unambiguous entry/exit/sizing; every number you invent goes in `invented_numbers`
   with a reason; a look-ahead statement; a falsifier that names a result that would kill the idea.

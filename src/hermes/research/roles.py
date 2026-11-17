@@ -133,7 +133,12 @@ class ClaudeCodeRunner:
         return cmd
 
     def env(self, role: str, idea: str) -> dict[str, str]:
-        return {**os.environ, "HERMES_ROLE": role, "HERMES_IDEA": idea, "HERMES_RESEARCH": "1"}
+        env = {**os.environ, "HERMES_ROLE": role, "HERMES_IDEA": idea, "HERMES_RESEARCH": "1"}
+        venv_bin = Path(self.repo) / ".venv" / "bin"
+        if venv_bin.is_dir():             # so `hermes` is this repo's, whatever env launched the driver
+            env["PATH"] = f"{venv_bin}{os.pathsep}{env.get('PATH', '')}"
+            env["VIRTUAL_ENV"] = str(venv_bin.parent)
+        return env
 
     def run(self, role: str, idea: str, step: str, prompt: str, *,
             cwd: Path | None = None) -> RunResult:
