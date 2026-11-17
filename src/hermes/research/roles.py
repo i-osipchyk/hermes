@@ -35,12 +35,14 @@ STEP_ROLE = {
     "review_code": "validator", "fix_strategy": "quant",
     "build_infra": "developer",
 }
-# What a stopped-by-the-subscription message looks like. The headless CLI's exact behaviour at
-# the limit could not be provoked in a spike, so detection is by message; a miss is a failed
-# step (retried, then parked), never silent success.
-_LIMIT = re.compile(r"usage limit|limit reached|rate.?limit|quota|resets? (at|in)|try again later",
-                    re.I)
-_RESET = re.compile(r"resets? (?:at|in)\s+([^.\n]+)", re.I)
+# What a stopped-by-the-subscription message looks like. Observed live (2026-11-17): the run
+# printed "You've hit your 5-hour limit · resets 9:10pm (Europe/Paris)" as an error result. Detection
+# is by message (the CLI gives no structured code); a miss is a failed step (retried, then
+# parked), never silent success.
+_LIMIT = re.compile(
+    r"usage limit|limit reached|hit your [\w\- ]{0,20}limit|\d[\w\-]* limit reached|rate.?limit"
+    r"|quota|resets? (?:at|in|on)? ?(?:\w{3} )?\d|try again later", re.I)
+_RESET = re.compile(r"resets?\s+(?:at\s+|in\s+|on\s+)?([^.\n]+)", re.I)
 
 
 @dataclass(frozen=True)

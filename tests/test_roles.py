@@ -118,6 +118,32 @@ def test_a_usage_limit_is_a_pause_with_the_reset_time():
     assert r.paused and not r.ok and r.reset_at.startswith("3pm")
 
 
+def test_the_real_subscription_limit_message_is_a_pause(tmp_path):
+    """Seen live (2026-11-17): "You've hit your 5-hour limit · resets 9:10pm (Europe/Paris)".
+    It matched none of the patterns guessed beforehand, so the run retried three times and parked
+    a stall approval instead of pausing."""
+    msg = "You've hit your 5-hour limit · resets 9:10pm (Europe/Paris)"
+    stream = "\n".join(json.dumps(e) for e in [
+        {"type": "assistant", "message": {"content": [{"type": "text", "text": msg}]}},
+        {"type": "result", "is_error": True, "result": msg, "session_id": "s"}])
+    r = parse_result(stream, "", 1, "sonnet")
+    assert r.paused and not r.ok
+    assert r.reset_at == "9:10pm (Europe/Paris)"
+
+
+def test_other_phrasings_of_the_weekly_and_session_limits_pause_too():
+    for msg in ("You've hit your weekly limit · resets Mon 9:00am",
+                "Claude AI usage limit reached|1731873600",
+                "5-hour limit reached ∙ resets 3pm"):
+        assert parse_result(json.dumps({"result": msg, "is_error": True}), "", 1).paused, msg
+
+
+def test_an_error_that_merely_mentions_a_limit_of_something_else_is_not_a_pause():
+    r = parse_result(json.dumps({"result": "the spread limit order was rejected",
+                                 "is_error": True}), "", 1)
+    assert not r.paused
+
+
 def test_an_ordinary_error_is_a_failure_not_a_pause():
     r = parse_result(json.dumps({"result": "tool exploded", "is_error": True}), "", 1)
     assert not r.ok and not r.paused and "tool exploded" in r.error

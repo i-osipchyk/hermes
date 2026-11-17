@@ -86,11 +86,11 @@ survive a crash or a token limit, and never decide for the owner.
   `--output-format json` reports `result`, `is_error`, `session_id` and `usage`. **There is no
   per-run turn cap flag**, so the bounds are the driver's step and attempt limits and a process
   timeout (`HERMES_ROLE_TIMEOUT`, default 1800 s).
-- **Token limit: not provoked.** The headless behaviour at the subscription limit could not be
-  reproduced in a spike, so detection is by message (`usage limit`, `limit reached`, `resets at …`)
-  on a failed run, which becomes a *pause* (exit 3, `paused` in `run.jsonl`, resumable). A miss is
-  an ordinary failed step — retried, then parked — never a silent success. Confirm against a real
-  limit before relying on the reset time.
+- **Token limit: observed, 2026-11-17.** The headless run ended with an error result reading
+  `You've hit your 5-hour limit · resets 9:10pm (Europe/Paris)`. The patterns guessed beforehand did
+  not match it, so the run retried three times and parked a stall; they now do (and the weekly and
+  "usage limit reached" phrasings), and the run pauses (exit 3, `paused` in `run.jsonl`, nothing
+  parked) with the reset time. Detection is still by message.
 - **F13** (integer `Parameter` discretised to floats in walk-forward) reproduced and fixed: an
   integer parameter with integer bounds is searched over distinct integers.
 
