@@ -35,7 +35,7 @@ from .artifacts import (
     validate_validation,
 )
 from .children import spawn_children
-from .code_review import MAX_CODE_ROUNDS, code_state, rounds
+from .code_review import MAX_CODE_ROUNDS, code_state, read_requests, rounds
 from .context import build_context, render_context
 from .data_check import DataCheck, check_spec_data, write_data_check
 from .data_fetch import real_warm, warm_rows, watching, write_data_fetch
@@ -343,7 +343,8 @@ class Driver:
         idea = self.book.get(idea_id)
         spec = self.store.read(idea_id, "spec")
         out: list[str] = []
-        for name in strategy_names(idea, self.store.read(idea_id, "plan")):
+        for name in strategy_names(idea, self.store.read(idea_id, "plan"),
+                                   read_requests(self.store.root, idea_id)):
             out += [f"{name}: {p}" for p in self.strategy_checker(name, spec)]
         return out
 
@@ -597,7 +598,8 @@ class Driver:
         return build_context(idea_id, book=self.book, store=self.store, ledger=self.ledger,
                              registry=TrialRegistry(self.ledger, self.book, reads),
                              approvals=self.approvals, reads=reads,
-                             thesis_path=self.cfg.thesis_file)
+                             thesis_path=self.cfg.thesis_file,
+                             strategies_dir=self.cfg.strategies_dir)
 
     def _prompt(self, idea_id: str, role: str, step: str, act: Action, problems: list[str],
                 cwd: Path | None) -> str:

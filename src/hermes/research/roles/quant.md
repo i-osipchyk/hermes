@@ -27,6 +27,10 @@ For a locked plan use `hermes pipeline amend-plan <idea> --file -` (TOML on stdi
   and try it with `hermes run … --diagnostic` if you like. It is read again; a fix that changes
   nothing is not accepted. A variant that needs different code may name its own file in the plan's
   `strategy` field; that file is read too. A trial of code changed since its review is refused.
+- **A variant that needs different code** goes in its own file next to the base (same folder, loading
+  the base as a sibling where it can). Queue it with `hermes pipeline submit-code <idea> --strategy
+  <name>` (a refused trial queues it too) and **end the step**: the Validator reads it, then you
+  run it. Do not wait or poll.
 - **run_variants:** `hermes run <name> --idea <id> --variant <variant> --note "<why>"` for every
   planned variant; `--diagnostic` for runs that only explain. Never run an unplanned variant. A
   variant that ran but never traded does not count as run: find out why (`--diagnostic`) and fix the

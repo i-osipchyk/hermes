@@ -243,3 +243,77 @@ def test_an_edit_during_testing_is_read_again_before_the_next_run(tmp_path):
     act = proj.driver.next(idea)
 
     assert (act.role, act.step) == ("validator", "review_code")
+
+
+# --- files the Quant adds after the plan was locked ----------------------------------------
+# The first live run: the plan's variants needed different code, the Quant wrote a sibling file per
+# variant, the guard refused a trial of each ("not reviewed"), and nothing could get them reviewed
+# (the plan was locked without a `strategy` field and the Quant may not review). It stalled. A
+# refused trial now queues the file for the Validator, and the Quant can queue one explicitly.
+
+
+def test_a_refused_trial_queues_the_file_for_review_and_says_so(lab, cli, monkeypatch):
+    from hermes.cli import _check_code_approved
+    from hermes.research.code_review import read_requests
+
+    iid, _ = cli
+    sdir = lab[3]
+    _review(lab)                                          # a review file exists: pipeline-managed
+    (sdir / "fam" / "s1_v1.py").write_text("# the regime-filtered variant\n")
+
+    class Args:
+        idea, diagnostic = iid, False
+
+    class Entry:
+        name, path = "s1_v1", sdir / "fam" / "s1_v1.py"
+
+    with pytest.raises(SystemExit, match="queued for the Validator"):
+        _check_code_approved(Args, Entry)
+    assert read_requests(lab[1].root, iid) == ["s1_v1"]
+    with pytest.raises(SystemExit):                       # asking twice does not duplicate it
+        _check_code_approved(Args, Entry)
+    assert read_requests(lab[1].root, iid) == ["s1_v1"]
+
+
+def test_a_queued_file_is_pending_review_like_any_other(lab):
+    from hermes.research.code_review import request_review
+
+    book, store, iid, sdir = lab
+    (sdir / "fam" / "s1_v1.py").write_text("# variant\n")
+    _review(lab)
+    assert _state(lab).ready
+    request_review(store.root, iid, "s1_v1")
+    assert _state(lab).pending == ["s1_v1"] and not _state(lab).ready
+    _review(lab, name="s1_v1")
+    assert _state(lab).ready
+
+
+def test_a_queued_name_with_no_file_is_ignored_not_fatal(lab):
+    from hermes.research.code_review import request_review
+
+    request_review(lab[1].root, lab[2], "ghost")
+    assert _state(lab).missing == ["ghost"]
+
+
+def test_the_quant_can_queue_a_file_itself(lab, cli, monkeypatch, capsys):
+    iid, common = cli
+    (lab[3] / "fam" / "s1_v1.py").write_text("# variant\n")
+    monkeypatch.setenv("HERMES_ROLE", "quant")
+    assert main(["pipeline", "submit-code", iid, "--strategy", "s1_v1", *common, "--json"]) == EXIT_OK
+    assert json.loads(capsys.readouterr().out)["queued"] == "s1_v1"
+    assert _state(lab).pending == ["s1", "s1_v1"] or "s1_v1" in _state(lab).pending
+
+
+def test_the_validator_is_told_which_files_wait_for_it(tmp_path):
+    from tests.pipeline_helpers import Project
+
+    proj = Project(tmp_path)
+    idea = proj.idea()
+    proj.driver.run(idea, until="fetch_data")
+    (proj.tmp / "strategies" / "s1_v1.py").write_text("# variant\n")
+    from hermes.research.code_review import request_review
+    request_review(proj.store.root, idea, "s1_v1")
+
+    ctx = proj.driver.context(idea)
+
+    assert ctx["code_state"]["pending"] == ["s1_v1"] and "s1" in ctx["code_state"]["approved"]

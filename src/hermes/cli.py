@@ -416,11 +416,13 @@ def _check_code_approved(args: argparse.Namespace, entry) -> None:
     h = strategy_hash(entry.path)
     mine = [r for r in cr.reviews if r.get("strategy") == entry.name and r.get("hash") == h]
     if not mine or not mine[-1].get("approved"):
+        from .research.code_review import request_review
+        request_review(default_ideas_dir(), args.idea, entry.name)
         raise SystemExit(
             f"hermes: {entry.name} has not been approved by the code review as it is now "
-            f"({'objections are open' if mine else 'it changed since the last review'}). A trial "
-            f"of unreviewed code is refused; ask the Validator (`hermes pipeline review-code`), "
-            f"or use --diagnostic to explain without counting")
+            f"({'objections are open' if mine else 'it is new, or changed since the last review'})."
+            f" A trial of unreviewed code is refused. It is now queued for the Validator: finish "
+            f"this step — it is read before it runs. (--diagnostic explains without counting.)")
 
 
 def _check_advisor_gate(args: argparse.Namespace, bt, ledger) -> None:
@@ -1357,6 +1359,17 @@ def cmd_pipeline(args: argparse.Namespace) -> int:
         if action in ("run", "step"):
             return _pipeline_run(args, action)
 
+        if action == "submit-code":
+            from .research.code_review import find_strategy, request_review
+            idea = book.get(args.idea)
+            if find_strategy(Path(args.dir), args.strategy) is None:
+                raise SystemExit(f"hermes: no strategy file {args.strategy}.py under {args.dir}")
+            names = request_review(store.root, idea.id, args.strategy)
+            _emit({"idea": idea.id, "queued": args.strategy, "queue": names}, args.json,
+                  [f"{idea.id}  {args.strategy} queued for the Validator's code review; finish "
+                   f"this step — it is read before it runs"])
+            return EXIT_OK
+
         if action == "log":
             idea = book.get(args.idea)
             path = Path(args.ideas_dir) / idea.id / "pipeline.log"
@@ -1715,6 +1728,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("step", "drive exactly one step"),
         ("validate", "fill validation.json's computed fields and recommendation"),
         ("review-code", "the Validator's reading of a strategy file against the spec"),
+        ("submit-code", "queue a strategy file for the Validator's review (a new variant's)"),
         ("log", "the narrated log of what the pipeline did for an idea (pipeline.log)"),
         ("schema", "the TOML template of an artifact (spec|plan|validation|lessons)"),
         ("data-check", "can the data the spec names be had? prints; the driver records it"),
@@ -1723,8 +1737,11 @@ def build_parser() -> argparse.ArgumentParser:
     ]:
         q = psub.add_parser(name, help=helptext)
         if name in ("context", "reopen", "write", "approve-plan", "amend-plan", "run", "step",
-                    "validate", "data-check", "review-code", "extension", "estimate-advisor", "log"):
+                    "validate", "data-check", "review-code", "submit-code", "extension", "estimate-advisor",
+                    "log"):
             q.add_argument("idea", help="idea id or unique prefix")
+        if name == "submit-code":
+            q.add_argument("--strategy", required=True, help="the strategy name (the file stem)")
         if name == "log":
             q.add_argument("-n", "--lines", type=int, default=40, help="how many lines (default 40)")
         if name == "review-code":

@@ -14,6 +14,7 @@ eyes ADR-0014 asks for, with a record of what it looked at.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -30,11 +31,38 @@ def find_strategy(strategies_dir: Path | str, name: str) -> Path | None:
     return hits[0] if hits else None
 
 
-def strategy_names(idea: Any, plan: Any) -> list[str]:
-    """The strategy files a plan rests on: the idea's own, then any a variant names."""
+def requests_path(ideas_dir: Path | str, idea_id: str) -> Path:
+    return Path(ideas_dir) / idea_id / "code_requests.json"
+
+
+def read_requests(ideas_dir: Path | str, idea_id: str) -> list[str]:
+    """Strategy files queued for review after the plan was locked."""
+    path = requests_path(ideas_dir, idea_id)
+    return list(json.loads(path.read_text())) if path.exists() else []
+
+
+def request_review(ideas_dir: Path | str, idea_id: str, name: str) -> list[str]:
+    """Queue a strategy file for the Validator. A variant that needs its own code is written
+    after the plan is locked (the plan cannot name it), so the file has to announce itself: a
+    refused trial does it, or the Quant says so with ``hermes pipeline submit-code``."""
+    names = read_requests(ideas_dir, idea_id)
+    if name not in names:
+        names.append(name)
+        path = requests_path(ideas_dir, idea_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(names) + "\n")
+    return names
+
+
+def strategy_names(idea: Any, plan: Any, requested: list[str] | tuple[str, ...] = ()) -> list[str]:
+    """The strategy files an idea rests on: its own, any a plan variant names, and any queued
+    for review since."""
     names = [idea.strategy] if idea.strategy else []
     for v in (plan.variants if plan else []):
         n = str(v.get("strategy") or "").strip()
+        if n and n not in names:
+            names.append(n)
+    for n in requested:
         if n and n not in names:
             names.append(n)
     return names
@@ -62,7 +90,7 @@ def _latest(reviews: list[dict], name: str, h: str) -> dict | None:
 def code_state(idea: Any, plan: Any, store: Any, strategies_dir: Path | str) -> CodeState:
     reviews = (store.read(idea.id, "code_review") or _Empty()).reviews
     out = CodeState()
-    for name in strategy_names(idea, plan):
+    for name in strategy_names(idea, plan, read_requests(store.root, idea.id)):
         path = find_strategy(strategies_dir, name)
         if path is None:
             out.missing.append(name)

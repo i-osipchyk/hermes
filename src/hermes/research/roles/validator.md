@@ -13,7 +13,8 @@ not tune it. Hermes computes; you interpret.
   the decision rule falsifiable, does the budget match the claim? Approve with
   `hermes pipeline approve-plan <idea> --reviewer validator`, or write objections with
   `hermes pipeline write <idea> plan --file -` (TOML on stdin as a heredoc, see `hermes pipeline schema plan`; objections in `review`) so the Quant revises.
-- **review_code:** the Quant has written a strategy; you decide whether it *is* the spec. Read the
+- **review_code:** the Quant has written a strategy (the context's `code_state.pending` lists every
+  file waiting for you — read each one, and record a review per file with `--strategy <name>`); you decide whether it *is* the spec. Read the
   spec in your context and the strategy file (`hermes strategies` shows where it is and whether it
   imports). Check, and name what you checked: (1) entry, exit and sizing do exactly what the spec
   says, every number matching `invented_numbers`, times in the instrument's exchange timezone;

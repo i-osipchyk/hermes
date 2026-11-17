@@ -23,7 +23,8 @@ _METRICS = ("sharpe", "num_trades", "total_return", "max_drawdown", "win_rate")
 
 def build_context(idea_id: str, *, book: Any, store: Any, ledger: Any, registry: Any,
                   approvals: Any, reads: Any,
-                  thesis_path: Path = DEFAULT_THESIS_PATH) -> dict:
+                  thesis_path: Path = DEFAULT_THESIS_PATH,
+                  strategies_dir: Path | str | None = None) -> dict:
     idea = book.get(idea_id)
     record = idea.to_dict()
     record["history"] = record["history"][-HISTORY_TAIL:]
@@ -31,6 +32,12 @@ def build_context(idea_id: str, *, book: Any, store: Any, ledger: Any, registry:
     plan = store.read(idea.id, "plan")
     validation = store.read(idea.id, "validation")
     code_review = store.read(idea.id, "code_review")
+    code_state_section = None
+    if strategies_dir is not None and idea.strategy:
+        from .code_review import code_state
+        cs = code_state(idea, plan, store, strategies_dir)
+        code_state_section = {"approved": cs.approved, "pending": cs.pending,
+                              "objected": cs.objected, "missing": cs.missing}
 
     runs = [e for e in ledger.entries() if e.meta.idea == idea.id]
     plan_section = None
@@ -83,6 +90,7 @@ def build_context(idea_id: str, *, book: Any, store: Any, ledger: Any, registry:
         "data": read_data_check(store.root, idea.id),
         "plan": plan_section,
         "code_review": asdict(code_review) if code_review else None,
+        "code_state": code_state_section,
         "trials": trials,
         "validation": asdict(validation) if validation else None,
         "holdout": holdout,
