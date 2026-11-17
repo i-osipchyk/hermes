@@ -57,7 +57,7 @@ def test_a_source_needing_credentials_that_are_not_set_is_the_owners_problem(tmp
 def test_credentials_present_but_nothing_probed_is_ok_and_says_unverified(tmp_path):
     got = check_spec_data(_spec(), cache_root=tmp_path, env={"CTRADER_ACCOUNT_ID": "1"},
                           sources=_sources(pepperstone=FakeSource(["1h"])),
-                          credentials={"pepperstone": ("CTRADER_ACCOUNT_ID",)})
+                          credentials={"pepperstone": ("CTRADER_ACCOUNT_ID",)}, modules={})
     assert got.verdict == "ok" and got.rows[0].state == "unprobed"
 
 
@@ -100,6 +100,35 @@ def test_a_failed_probe_with_a_credential_gated_source_left_untried_is_the_owner
                                            pepperstone=FakeSource(["1h"])),
                           credentials={"pepperstone": ("CTRADER_ACCOUNT_ID",)}, probe=probe)
     assert got.verdict == "owner_action"
+
+
+def test_a_missing_python_module_for_a_source_is_the_owners_to_install_not_a_capability(tmp_path):
+    got = check_spec_data(_spec(), cache_root=tmp_path, env={"CTRADER_ACCOUNT_ID": "1"},
+                          sources=_sources(pepperstone=FakeSource(["1h"])),
+                          credentials={"pepperstone": ("CTRADER_ACCOUNT_ID",)},
+                          modules={"pepperstone": ("boto3",)}, has_module=lambda m: False,
+                          extras={"pepperstone": "pepperstone"})
+    assert got.verdict == "owner_action" and got.rows[0].state == "needs_credentials"
+    assert "boto3" in got.rows[0].detail and "uv sync --extra pepperstone" in got.rows[0].detail
+
+
+def test_a_credentialed_source_that_fails_its_probe_is_a_setup_problem_not_a_missing_capability(
+        tmp_path):
+    """The first live run: pepperstone failed on a missing token and the idea was sent to the
+    Developer to 'build infrastructure'. When the one source that might carry an index CFD fails,
+    nobody can tell 'absent' from 'misconfigured', so it is the owner's to look at."""
+    def probe(source, ticker, tf):
+        raise LookupError("no such ticker") if source == "yfinance" else RuntimeError("no token")
+
+    got = check_spec_data(_spec(), cache_root=tmp_path, env={"CTRADER_ACCOUNT_ID": "1"},
+                          sources=_sources(yfinance=FakeSource(["1h"]),
+                                           pepperstone=FakeSource(["1h"])),
+                          credentials={"pepperstone": ("CTRADER_ACCOUNT_ID",)}, modules={},
+                          probe=probe)
+
+    assert got.verdict == "owner_action"
+    assert "pepperstone: no token" in got.rows[0].detail and "yfinance: no such ticker" in got.rows[
+        0].detail
 
 
 def test_one_row_per_instrument_and_timeframe_and_the_worst_row_decides(tmp_path):

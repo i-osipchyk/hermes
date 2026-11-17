@@ -18,6 +18,7 @@ the tests.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 from collections.abc import Callable, Mapping
@@ -35,6 +36,10 @@ CREDENTIALS: dict[str, tuple[str, ...]] = {
     "tiingo": ("TIINGO_API_KEY",),
     "polygon": ("POLYGON_API_KEY",),
 }
+# Python modules a source needs, and the extra that installs them (an import failure at fetch time
+# looks like "no such instrument", and was once taken for a missing capability).
+MODULES: dict[str, tuple[str, ...]] = {"pepperstone": ("boto3", "ctrader_open_api")}
+EXTRAS: dict[str, str] = {"pepperstone": "pepperstone"}
 PROBE_START = datetime(2023, 1, 2, tzinfo=UTC)
 PROBE_SPAN = timedelta(days=7)
 _RANK = {"ok": 0, "needs_infra": 1, "owner_action": 2}      # owner_action first: cheapest to fix
@@ -79,9 +84,18 @@ def _cached(cache_root: Path, ticker: str, tf: Timeframe) -> tuple[str, str, str
     return None
 
 
+def _has_module(name: str) -> bool:
+    try:
+        return importlib.util.find_spec(name) is not None
+    except (ImportError, ValueError):
+        return False
+
+
 def _row(ticker: str, tf: Timeframe, cache_root: Path, env: Mapping[str, str],
          sources: Mapping[str, Any], credentials: Mapping[str, tuple[str, ...]],
-         probe: Callable[[str, str, Timeframe], int] | None) -> DataRow:
+         probe: Callable[[str, str, Timeframe], int] | None,
+         modules: Mapping[str, tuple[str, ...]], has_module: Callable[[str], bool],
+         extras: Mapping[str, str]) -> DataRow:
     hit = _cached(cache_root, ticker, tf)
     if hit:
         source, first, last, bars = hit
@@ -89,7 +103,16 @@ def _row(ticker: str, tf: Timeframe, cache_root: Path, env: Mapping[str, str],
     offering = [n for n, s in sources.items() if tf in s.supported_timeframes()]
     if not offering:
         return DataRow(ticker, str(tf), "unavailable", detail=f"no source offers {tf} bars")
-    missing = {n: [v for v in credentials.get(n, ()) if not env.get(v)] for n in offering}
+    def needs(n: str) -> list[str]:
+        out = [v for v in credentials.get(n, ()) if not env.get(v)]
+        absent = [m for m in modules.get(n, ()) if not has_module(m)]
+        if absent:
+            extra = extras.get(n)
+            out.append(f"{', '.join(absent)} installed"
+                       + (f" (`uv sync --extra {extra}`)" if extra else ""))
+        return out
+
+    missing = {n: needs(n) for n in offering}
     ready = [n for n in offering if not missing[n]]
     gated = {n: v for n, v in missing.items() if v}
     if not ready:
@@ -106,9 +129,16 @@ def _row(ticker: str, tf: Timeframe, cache_root: Path, env: Mapping[str, str],
             errors.append(f"{name}: {e}")
     detail = "; ".join(errors)
     if gated:
-        detail += "; untried (credentials not set): " + "; ".join(
+        detail += "; untried (setup missing): " + "; ".join(
             f"{n} needs {', '.join(v)}" for n, v in gated.items())
-        return DataRow(ticker, str(tf), "needs_credentials", detail=detail)
+    # A source that needs credentials is the one most likely to carry an index CFD, and its
+    # failure cannot be told from a misconfiguration: that is the owner's to look at, not a
+    # capability to build.
+    credentialed_failed = any(e.split(":", 1)[0] in credentials for e in errors)
+    if gated or credentialed_failed:
+        return DataRow(ticker, str(tf), "needs_credentials",
+                       detail=detail + ("; fix the source's setup, or choose another instrument"
+                                        if credentialed_failed else ""))
     return DataRow(ticker, str(tf), "not_found", detail=detail)
 
 
@@ -116,13 +146,20 @@ def check_spec_data(spec: Any, *, cache_root: Path | str = ".hermes_cache/bars",
                     env: Mapping[str, str] | None = None,
                     sources: Mapping[str, Any] | None = None,
                     credentials: Mapping[str, tuple[str, ...]] | None = None,
-                    probe: Callable[[str, str, Timeframe], int] | None = None) -> DataCheck:
+                    probe: Callable[[str, str, Timeframe], int] | None = None,
+                    modules: Mapping[str, tuple[str, ...]] | None = None,
+                    has_module: Callable[[str], bool] | None = None,
+                    extras: Mapping[str, str] | None = None) -> DataCheck:
     env = os.environ if env is None else env
     if sources is None:
         from .sources import build_source, source_names
         sources = {n: build_source(n) for n in source_names()}
     credentials = CREDENTIALS if credentials is None else credentials
-    rows = [_row(ticker, Timeframe.parse(tf), Path(cache_root), env, sources, credentials, probe)
+    modules = MODULES if modules is None else modules
+    extras = EXTRAS if extras is None else extras
+    has_module = has_module or _has_module
+    rows = [_row(ticker, Timeframe.parse(tf), Path(cache_root), env, sources, credentials, probe,
+                 modules, has_module, extras)
             for ticker in spec.instruments for tf in spec.timeframes]
     worst = "ok"
     for r in rows:
