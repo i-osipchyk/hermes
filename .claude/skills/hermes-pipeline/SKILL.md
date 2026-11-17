@@ -21,6 +21,16 @@ verifies what each role wrote.
 .venv/bin/hermes pipeline answer <approval> approve|deny --note "why"   # owner only
 ```
 
+## What you see while it runs
+
+`run` narrates on stderr (stdout stays one JSON document with `--json`; `--quiet` silences it): a
+timestamped line per step with its role and model, each tool the agent calls (the command, the file,
+the search), what it says in a sentence, every tool call the permission guard **refused** (`⚠`), the
+time, tokens and turns, what verification rejected and why, retries, parks and the end. The same lines
+go to `research/ideas/<id>/pipeline.log`: `tail -f` it from a second terminal, or
+`hermes pipeline log <idea> -n 60`. The full transcript of a step is the `session_id` in `run.jsonl`
+(`~/.claude/projects/<cwd>/<session_id>.jsonl`).
+
 ## What `run` tells you
 
 It stops, never waits. Exit `0`: finished, parked on an approval (it names it), reached `--until`

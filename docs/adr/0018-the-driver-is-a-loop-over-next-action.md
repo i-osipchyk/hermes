@@ -56,6 +56,11 @@ survive a crash or a token limit, and never decide for the owner.
   is read before it runs again). `lessons.json` has a shape (`validate_lessons`), and each
   `next_hypotheses` entry becomes a raw child idea (`children.py`: parent set, `informed_by`
   including the parent, source `data`, deduped, at most 3, recorded in `children.json`).
+- **The workflow narrates itself.** Agent steps run `claude -p --output-format stream-json
+  --verbose`, and the runner hands each event to the driver as it arrives; `Progress` prints a
+  line per step, tool call and refused tool call to stderr and appends it to
+  `research/ideas/<id>/pipeline.log`. A step used to be silent for minutes and then fail on a
+  refusal (the shell guard turning a JSON heredoc down) that would have been visible at second ten.
 - **Code is read before it is trusted.** After the Quant writes a strategy the Validator reads it
   against the spec (`review_code`), approves or objects, the Quant fixes (`fix_strategy`), and it is
   read again until approved; five rounds of objections park the idea for the owner. An approval is

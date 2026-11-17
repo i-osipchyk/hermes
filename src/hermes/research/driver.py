@@ -43,8 +43,9 @@ from .ideas import IdeaBook, IllegalTransition, lacks_source_link
 from .jsonsafe import encode_nonfinite
 from .ledger import RunLedger
 from .pipeline import Action, next_action, ran_variants, variants_without_trades
+from .progress import Progress
 from .reads import ReadsLog
-from .roles import STEP_ROLE, RoleRunner, RunResult
+from .roles import STEP_ROLE, RoleRunner, RunResult, load_role
 from .trials import TrialRegistry
 from .validation_fill import REQUIRED_AXES, best_candidate, unmeasured_required
 
@@ -57,6 +58,13 @@ TRANSITION_STEPS = {"mark_quantified": "quantified", "mark_coded": "coded",
                     "mark_testing": "testing", "resume_from_infra": "quantified"}
 _DRIVER_STEPS = (*TRANSITION_STEPS, "reject_idea", "unlock_holdout", "check_data",
                  "request_forward_test", "spawn_children")
+
+
+def _model(role: str) -> str:
+    try:
+        return load_role(role).model
+    except (KeyError, ValueError, OSError):
+        return role                                  # a scripted role in a test
 
 
 @contextmanager
@@ -120,7 +128,7 @@ class ScriptedRunner:
         self.calls: list[dict] = []
 
     def run(self, role: str, idea: str, step: str, prompt: str, *,
-            cwd: Path | None = None) -> RunResult:
+            cwd: Path | None = None, on_event: Callable[[dict], None] | None = None) -> RunResult:
         self.calls.append({"role": role, "idea": idea, "step": step, "prompt": prompt, "cwd": cwd})
         fn = self.scripts.get((role, step))
         if fn is None:
@@ -138,7 +146,8 @@ class Driver:
                  devflow: DevFlow | None = None,
                  data_checker: Callable[[Any], DataCheck] | None = None,
                  analyzer: Callable[[str, str], None] | None = None,
-                 strategy_checker: Callable[[str, Any], list[str]] | None = None):
+                 strategy_checker: Callable[[str, Any], list[str]] | None = None,
+                 progress: Progress | None = None):
         self.cfg, self.runner = cfg, runner
         self.book = IdeaBook(cfg.ideas_file, holdout_dir=cfg.ideas_dir)
         self.store = ArtifactStore(cfg.ideas_dir)
@@ -149,6 +158,7 @@ class Driver:
         self.data_checker = data_checker or self._default_data_check
         self.analyzer = analyzer or self._cli_analyze
         self.strategy_checker = strategy_checker or self._check_strategy
+        self.progress = progress or Progress(cfg.ideas_dir)    # log only unless given a console
         self.devflow = devflow or DevFlow(cfg.repo, cfg.ideas_dir)
 
     # --- the loop ---------------------------------------------------------------------
@@ -165,6 +175,8 @@ class Driver:
         summary = RunSummary(idea_id, "max_steps")
         if dry_run:
             return self._preview(idea_id, summary)
+        head = self.book.get(idea_id)
+        self._say(idea_id, f"━ idea {idea_id}  {head.title[:70]}  [{head.status}]")
         for _ in range(limit):
             idea = self.book.get(idea_id)
             if idea.status == "awaiting_approval":
@@ -190,10 +202,16 @@ class Driver:
     def step(self, idea_id: str) -> RunSummary:
         return self.run(idea_id, max_steps=1)
 
-    @staticmethod
-    def _stop(summary: RunSummary, why: str, detail: str = "",
+    def _say(self, idea_id: str, text: str, indent: int = 0) -> None:
+        self.progress.emit(idea_id, text, indent=indent)
+
+    def _stop(self, summary: RunSummary, why: str, detail: str = "",
               approval: str | None = None) -> RunSummary:
         summary.stopped, summary.detail, summary.approval = why, detail, approval
+        if why != "dry_run":
+            mark = {"done": "✔", "parked": "⏸", "paused": "⏸", "owner": "⏸", "stalled": "■"}.get(
+                why, "■")
+            self._say(summary.idea, f"{mark} stopped: {why}" + (f" — {detail}" if detail else ""))
         return summary
 
     def _preview(self, idea_id: str, summary: RunSummary) -> RunSummary:
@@ -219,6 +237,7 @@ class Driver:
     def _perform(self, idea_id: str, act: Action) -> dict:
         t0 = time.monotonic()
         if act.step in _DRIVER_STEPS:
+            self._say(idea_id, f"⚙ {act.step}  (driver)")
             try:
                 with role_env("driver", idea_id):
                     override = self._transition(idea_id, act)
@@ -226,6 +245,13 @@ class Driver:
                 return self._stall(idea_id, act, [f"{act.step}: {e}"], 1, t0)
             self._log(idea_id, step=act.step, role="driver", attempt=1, outcome="done",
                       duration_s=time.monotonic() - t0)
+            took = f"{time.monotonic() - t0:.0f}s"
+            if override and override.get("outcome") == "parked":
+                self._say(idea_id, f"⏸ {act.step}: parked — {override.get('detail', '')}", 1)
+            elif override:
+                self._say(idea_id, f"✔ {act.step}  {took}", 1)
+            else:
+                self._say(idea_id, f"✔ {act.step}  {took}  → {self.book.get(idea_id).status}", 1)
             if override:
                 self._log(idea_id, step=act.step, role="driver", attempt=1,
                           outcome=override["outcome"], duration_s=time.monotonic() - t0,
@@ -254,6 +280,12 @@ class Driver:
         spec = self.store.read(idea_id, "spec")
         check = self.data_checker(spec)
         path = write_data_check(self.cfg.ideas_dir, idea_id, check)
+        self._say(idea_id, f"data check: {check.verdict}", 1)
+        for r in check.rows:
+            self._say(idea_id, f"· {r.instrument} {r.timeframe}: {r.state}"
+                      + (f" via {r.source}" if r.source else "")
+                      + (f" ({r.bars} bars)" if r.bars else "")
+                      + (f" — {r.detail[:200]}" if r.detail and check.verdict != "ok" else ""), 2)
         if check.verdict == "ok":
             return None
         if check.verdict == "owner_action":
@@ -330,10 +362,13 @@ class Driver:
             role, step = "quant", "write_plan"
             problems = [f"the plan cannot be reviewed yet: {p}" for p in pre]
         if step == "validate":
+            self._say(idea_id, "⚙ measuring the candidate and filling the numbers  (driver; "
+                      "the null test replays the backtest, so this takes a while)")
             try:
                 self._fill(idea_id)
             except (ValueError, OSError, KeyError, RuntimeError) as e:
                 return self._stall(idea_id, act, [f"could not compute the validation: {e}"], 1, t0)
+            self._say(idea_id, "✔ numbers filled", 1)
         if step == "build_infra":
             try:
                 cwd = Path(self.devflow.start(idea_id).worktree)
@@ -344,10 +379,21 @@ class Driver:
 
         for attempt in range(1, self.cfg.max_attempts + 1):
             prompt = self._prompt(idea_id, role, step, act, problems, cwd)
+            self._say(idea_id, f"▶ {step}  {role}/{_model(role)}  attempt "
+                      f"{attempt}/{self.cfg.max_attempts}")
             started = time.monotonic()
-            result = self.runner.run(role, idea_id, step, prompt, cwd=cwd)
+            result = self.runner.run(
+                role, idea_id, step, prompt, cwd=cwd,
+                on_event=lambda ev: self.progress.activity(idea_id, ev))
             took = time.monotonic() - started
+            self._say(idea_id, f"finished in {took:.0f}s"
+                      + (f" · {result.tokens // 1000}k tokens" if result.tokens else "")
+                      + (f" · {result.turns} turns" if result.turns else "")
+                      + (f" · {result.denials} tool call(s) refused" if result.denials else ""), 1)
             if result.paused:
+                self._say(idea_id, "⏸ the subscription limit was hit"
+                          + (f" (resets {result.reset_at})" if result.reset_at else ""), 1)
+
                 self._log(idea_id, step=step, role=role, model=result.model, attempt=attempt,
                           outcome="paused", duration_s=took, tokens=result.tokens,
                           session_id=result.session_id, reset_at=result.reset_at)
@@ -366,6 +412,14 @@ class Driver:
             self._log(idea_id, step=step, role=role, model=result.model, attempt=attempt,
                       outcome="verified" if not problems else "failed: " + "; ".join(problems)[:200],
                       duration_s=took, tokens=result.tokens, session_id=result.session_id)
+            if problems:
+                self._say(idea_id, "✘ not accepted:", 1)
+                for p in problems:
+                    self._say(idea_id, f"- {p[:300]}", 2)
+                if attempt < self.cfg.max_attempts:
+                    self._say(idea_id, "↻ retrying with that list", 1)
+            else:
+                self._say(idea_id, f"✔ {step} verified", 1)
             if not problems:
                 if step == "review_plan" and self._locked(idea_id):
                     self.store.seal(idea_id, "plan")
@@ -471,6 +525,7 @@ class Driver:
     def _stall(self, idea_id: str, act: Action, problems: list[str], attempts: int,
                t0: float) -> dict:
         why = "; ".join(problems)[:300]
+        self._say(idea_id, f"■ {act.step} stalled after {attempts} attempt(s): {why}", 1)
         self._log(idea_id, step=act.step, role=act.role, attempt=attempts, outcome="stalled",
                   duration_s=time.monotonic() - t0, detail=why)
         try:

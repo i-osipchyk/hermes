@@ -1182,7 +1182,9 @@ def _pipeline_run(args: argparse.Namespace, action: str) -> int:
         strategies_dir=Path(args.dir), repo=Path.cwd(),
         max_steps=1 if action == "step" else args.max_steps,
         probe=not getattr(args, "no_probe", False))
-    driver = Driver(cfg, _make_runner(), devflow=_devflow(args))
+    from .research.progress import Progress
+    progress = Progress(cfg.ideas_dir, stream=None if args.quiet else sys.stderr)
+    driver = Driver(cfg, _make_runner(), devflow=_devflow(args), progress=progress)
     summary = driver.run(args.idea, until=getattr(args, "until", None),
                          dry_run=getattr(args, "dry_run", False))
     lines = [f"{s['step']:<18} {s['role']:<10} {s['outcome']}" + (
@@ -1354,6 +1356,16 @@ def cmd_pipeline(args: argparse.Namespace) -> int:
 
         if action in ("run", "step"):
             return _pipeline_run(args, action)
+
+        if action == "log":
+            idea = book.get(args.idea)
+            path = Path(args.ideas_dir) / idea.id / "pipeline.log"
+            if not path.exists():
+                raise SystemExit(f"hermes: no pipeline.log for {idea.id} yet "
+                                 f"(`hermes pipeline run {idea.id}` writes it)")
+            tail = path.read_text().splitlines()[-args.lines:]
+            _emit({"idea": idea.id, "path": str(path), "lines": tail}, args.json, tail)
+            return EXIT_OK
 
         if action == "schema":
             from .research.artifact_templates import TEMPLATES
@@ -1703,6 +1715,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("step", "drive exactly one step"),
         ("validate", "fill validation.json's computed fields and recommendation"),
         ("review-code", "the Validator's reading of a strategy file against the spec"),
+        ("log", "the narrated log of what the pipeline did for an idea (pipeline.log)"),
         ("schema", "the TOML template of an artifact (spec|plan|validation|lessons)"),
         ("data-check", "can the data the spec names be had? prints; the driver records it"),
         ("extension", "the Developer's record of what its branch adds"),
@@ -1710,8 +1723,10 @@ def build_parser() -> argparse.ArgumentParser:
     ]:
         q = psub.add_parser(name, help=helptext)
         if name in ("context", "reopen", "write", "approve-plan", "amend-plan", "run", "step",
-                    "validate", "data-check", "review-code", "extension", "estimate-advisor"):
+                    "validate", "data-check", "review-code", "extension", "estimate-advisor", "log"):
             q.add_argument("idea", help="idea id or unique prefix")
+        if name == "log":
+            q.add_argument("-n", "--lines", type=int, default=40, help="how many lines (default 40)")
         if name == "review-code":
             q.add_argument("--strategy", help="strategy name (default: the idea's)")
             q.add_argument("--approve", action="store_true")
@@ -1724,6 +1739,8 @@ def build_parser() -> argparse.ArgumentParser:
             q.add_argument("--probe", action="store_true",
                            help="fetch a week of bars from each reachable source to confirm")
         if name in ("run", "step"):
+            q.add_argument("--quiet", action="store_true",
+                           help="no progress on stderr (pipeline.log is still written)")
             q.add_argument("--no-probe", action="store_true",
                            help="skip the one-week fetch that confirms the spec's data exists")
         if name == "run":

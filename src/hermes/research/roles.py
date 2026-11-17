@@ -18,7 +18,9 @@ import json
 import os
 import re
 import subprocess
+import threading
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
@@ -61,11 +63,14 @@ class RunResult:
     session_id: str | None = None
     error: str = ""
     model: str = ""
+    turns: int = 0
+    denials: int = 0                     # tool calls the permission guard refused
 
 
 class RoleRunner(Protocol):
     def run(self, role: str, idea: str, step: str, prompt: str, *,
-            cwd: Path | None = None) -> RunResult: ...
+            cwd: Path | None = None,
+            on_event: Callable[[dict], None] | None = None) -> RunResult: ...
 
 
 def load_role(role: str, roles_dir: Path = ROLES_DIR) -> RoleDef:
@@ -88,14 +93,31 @@ def load_role(role: str, roles_dir: Path = ROLES_DIR) -> RoleDef:
                    writes=tuple(meta.get("writes", ())), prompt=m.group(2).strip())
 
 
+def _result_event(stdout: str) -> dict[str, Any]:
+    """The final ``result`` of ``--output-format stream-json`` (one JSON object per line), or the
+    single document ``--output-format json`` prints."""
+    if not stdout.strip():
+        return {}
+    try:
+        whole = json.loads(stdout)
+        return whole if isinstance(whole, dict) else {}
+    except json.JSONDecodeError:
+        pass
+    found: dict[str, Any] = {}
+    for line in stdout.splitlines():
+        try:
+            ev = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(ev, dict) and ev.get("type") == "result":
+            found = ev
+    return found
+
+
 def parse_result(stdout: str, stderr: str, returncode: int, model: str = "") -> RunResult:
     """Read ``claude -p --output-format json``: ``result``, ``is_error``, ``session_id``,
     ``usage``. A subscription-limit message is a *pause*, not a failure."""
-    data: dict[str, Any] = {}
-    try:
-        data = json.loads(stdout) if stdout.strip() else {}
-    except json.JSONDecodeError:
-        data = {}
+    data = _result_event(stdout)
     text = " ".join(str(x) for x in (data.get("result"), stderr, stdout if not data else "") if x)
     usage = data.get("usage") or {}
     tokens = None
@@ -104,13 +126,16 @@ def parse_result(stdout: str, stderr: str, returncode: int, model: str = "") -> 
                                                        "cache_creation_input_tokens",
                                                        "cache_read_input_tokens"))
     sid = data.get("session_id")
+    turns = int(data.get("num_turns") or 0)
+    denials = len(data.get("permission_denials") or [])
     failed = bool(returncode) or bool(data.get("is_error"))
     if failed and _LIMIT.search(text):
         reset = _RESET.search(text)
         return RunResult(ok=False, paused=True, reset_at=reset.group(1).strip() if reset else None,
-                         tokens=tokens, session_id=sid, error=text[:300], model=model)
+                         tokens=tokens, session_id=sid, error=text[:300], model=model,
+                         turns=turns, denials=denials)
     return RunResult(ok=not failed, tokens=tokens, session_id=sid, model=model,
-                     error=text[:300] if failed else "")
+                     error=text[:300] if failed else "", turns=turns, denials=denials)
 
 
 @dataclass
@@ -123,8 +148,8 @@ class ClaudeCodeRunner:
     runner: Any = None                   # subprocess.run stand-in, for tests
 
     def command(self, rd: RoleDef, prompt: str, session_id: str) -> list[str]:
-        cmd = ["claude", "-p", prompt, "--model", rd.model, "--output-format", "json",
-               "--permission-mode", "acceptEdits", "--session-id", session_id,
+        cmd = ["claude", "-p", prompt, "--model", rd.model, "--output-format", "stream-json",
+               "--verbose", "--permission-mode", "acceptEdits", "--session-id", session_id,
                "--append-system-prompt", rd.prompt]
         if rd.tools_allow:
             cmd += ["--allowedTools", *rd.tools_allow]
@@ -140,15 +165,66 @@ class ClaudeCodeRunner:
             env["VIRTUAL_ENV"] = str(venv_bin.parent)
         return env
 
+    def _argv(self, cmd: list[str]) -> list[str]:
+        """The argv actually executed (a test swaps in a stand-in for ``claude``)."""
+        return cmd
+
+    def _stream(self, cmd: list[str], cwd: str, env: dict[str, str], timeout: float,
+                on_event: Callable[[dict], None] | None) -> subprocess.CompletedProcess:
+        """Run ``claude`` and hand each stream-json event to ``on_event`` *as it arrives*, so a
+        step that takes minutes narrates itself. Kills the process on a timeout or an interrupt."""
+        proc = subprocess.Popen(self._argv(cmd), cwd=cwd, env=env, text=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        errors: list[str] = []
+        drain = threading.Thread(target=lambda: errors.extend(proc.stderr or []), daemon=True)
+        drain.start()
+        timed_out = threading.Event()
+
+        def expire() -> None:
+            timed_out.set()
+            proc.kill()
+
+        timer = threading.Timer(timeout, expire)
+        timer.start()
+        lines: list[str] = []
+        try:
+            for line in proc.stdout or []:
+                lines.append(line)
+                if on_event is not None:
+                    try:
+                        on_event(json.loads(line))
+                    except (json.JSONDecodeError, TypeError):
+                        pass
+            proc.wait()
+        finally:
+            timer.cancel()
+            if proc.poll() is None:            # an interrupt, or a callback that raised
+                proc.kill()
+                proc.wait()
+            drain.join(timeout=2)
+        if timed_out.is_set():
+            raise subprocess.TimeoutExpired(cmd, timeout)
+        return subprocess.CompletedProcess(cmd, proc.returncode, "".join(lines), "".join(errors))
+
     def run(self, role: str, idea: str, step: str, prompt: str, *,
-            cwd: Path | None = None) -> RunResult:
+            cwd: Path | None = None,
+            on_event: Callable[[dict], None] | None = None) -> RunResult:
         rd = load_role(role, self.roles_dir)
         sid = str(uuid.uuid4())
         timeout = self.timeout_s or float(os.environ.get("HERMES_ROLE_TIMEOUT") or 1800)
-        run = self.runner or subprocess.run
+        cmd, where, env = self.command(rd, prompt, sid), str(cwd or self.repo), self.env(role, idea)
         try:
-            done = run(self.command(rd, prompt, sid), cwd=str(cwd or self.repo),
-                       env=self.env(role, idea), capture_output=True, text=True, timeout=timeout)
+            if self.runner is not None:         # a stand-in for subprocess.run (tests)
+                done = self.runner(cmd, cwd=where, env=env, capture_output=True, text=True,
+                                   timeout=timeout)
+                if on_event is not None:
+                    for line in (done.stdout or "").splitlines():
+                        try:
+                            on_event(json.loads(line))
+                        except (json.JSONDecodeError, TypeError):
+                            pass
+            else:
+                done = self._stream(cmd, where, env, timeout, on_event)
         except subprocess.TimeoutExpired:
             return RunResult(ok=False, session_id=sid, model=rd.model,
                              error=f"timed out after {timeout:.0f}s")
