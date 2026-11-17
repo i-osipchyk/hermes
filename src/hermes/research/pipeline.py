@@ -15,6 +15,7 @@ from .artifacts import validate_spec, variants_hash
 from .children import read_children
 from .code_review import code_state
 from .data_check import read_data_check
+from .data_fetch import fetched
 from .dev_flow import read_extensions
 from .ideas import lacks_source_link
 from .thesis import DEFAULT_THESIS_PATH, due
@@ -114,6 +115,8 @@ def next_action(idea: Any, store: Any, *, ran_variants: set[str] | None = None,
         review = _code_action(idea, plan, store, strategies_dir)
         if review is not None and review.step != "write_strategy":   # edited or new since review
             return review
+        if unrun and not fetched(store.root, idea.id):      # warm the data before an agent waits on it
+            return Action("driver", "fetch_data", ("data_check.json",), ("data_fetch.json",))
         if unrun:
             return Action("quant", "run_variants", ("plan.json",), ("trials.json",))
         if verdict == "continue":

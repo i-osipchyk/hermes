@@ -43,9 +43,11 @@ class Project:
         self.runner = runner or ScriptedRunner(self.happy_scripts())
         self.data_verdict = "ok"
         self.analyzed: list[tuple[str, str]] = []
+        self.fetched: list[tuple[str, str, str]] = []
+        self.fetch_error: Exception | None = None
         self.driver = Driver(self.cfg, self.runner, unlocker=self.unlock, filler=self.fill,
                              data_checker=self.data_check, analyzer=self.analyze,
-                             strategy_checker=lambda name, spec: [], **driver_kw)
+                             strategy_checker=lambda name, spec: [], fetcher=self.fetch, **driver_kw)
         self.book, self.store = self.driver.book, self.driver.store
         self.ledger, self.approvals = self.driver.ledger, self.driver.approvals
         self.unlocked: list[str] = []
@@ -92,13 +94,20 @@ class Project:
 
     # --- the driver's seams ----------------------------------------------------------
 
+    def fetch(self, source, ticker, tf):
+        if self.fetch_error is not None:
+            raise self.fetch_error
+        self.fetched.append((source, ticker, tf))
+        return {"holdout_start": "2025-01-01T00:00:00+00:00", "bars": 1000}
+
     def analyze(self, idea, run_key):
         self.analyzed.append((idea, run_key))
 
     def data_check(self, spec):
         state = {"ok": "cached", "owner_action": "needs_credentials",
                  "needs_infra": "unavailable"}[self.data_verdict]
-        return DataCheck(self.data_verdict, [DataRow("XAUUSD", "1h", state, detail="test")])
+        return DataCheck(self.data_verdict, [DataRow("XAUUSD", "1h", state, "memory",
+                                                     detail="test")])
 
     def fill(self, idea, driver):
         return Validation(recommendation=self.recommendation, recommendation_reason="test",

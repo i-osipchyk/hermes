@@ -38,6 +38,7 @@ from .children import spawn_children
 from .code_review import MAX_CODE_ROUNDS, code_state, rounds
 from .context import build_context, render_context
 from .data_check import DataCheck, check_spec_data, write_data_check
+from .data_fetch import real_warm, warm_rows, watching, write_data_fetch
 from .dev_flow import DevFlow, ExtensionLimit
 from .ideas import IdeaBook, IllegalTransition, lacks_source_link
 from .jsonsafe import encode_nonfinite
@@ -57,7 +58,7 @@ DEFAULT_MAX_ATTEMPTS = 3          # 1 try + 2 retries
 TRANSITION_STEPS = {"mark_quantified": "quantified", "mark_coded": "coded",
                     "mark_testing": "testing", "resume_from_infra": "quantified"}
 _DRIVER_STEPS = (*TRANSITION_STEPS, "reject_idea", "unlock_holdout", "check_data",
-                 "request_forward_test", "spawn_children")
+                 "request_forward_test", "spawn_children", "fetch_data")
 
 
 def _model(role: str) -> str:
@@ -97,6 +98,7 @@ class DriverConfig:
     max_attempts: int = DEFAULT_MAX_ATTEMPTS
     cache_root: Path = Path(".hermes_cache/bars")
     null_n: int = 200            # time-shifted replays of the null axis (the costly part of validate)
+    fetch_tick_s: float = 30.0   # how often a long data fetch says how far it has got
     probe: bool = False          # fetch a week of bars to confirm an instrument; the CLI turns it on
 
 
@@ -147,7 +149,8 @@ class Driver:
                  data_checker: Callable[[Any], DataCheck] | None = None,
                  analyzer: Callable[[str, str], None] | None = None,
                  strategy_checker: Callable[[str, Any], list[str]] | None = None,
-                 progress: Progress | None = None):
+                 progress: Progress | None = None,
+                 fetcher: Callable[[str, str, str], dict] | None = None):
         self.cfg, self.runner = cfg, runner
         self.book = IdeaBook(cfg.ideas_file, holdout_dir=cfg.ideas_dir)
         self.store = ArtifactStore(cfg.ideas_dir)
@@ -158,6 +161,7 @@ class Driver:
         self.data_checker = data_checker or self._default_data_check
         self.analyzer = analyzer or self._cli_analyze
         self.strategy_checker = strategy_checker or self._check_strategy
+        self.fetcher = fetcher or real_warm(cfg.cache_root)
         self.progress = progress or Progress(cfg.ideas_dir)    # log only unless given a console
         self.devflow = devflow or DevFlow(cfg.repo, cfg.ideas_dir)
 
@@ -302,6 +306,32 @@ class Driver:
             "detail": check.summary()})
         return None
 
+    def _fetch_data(self, idea_id: str) -> None:
+        """Warm the cache for the rows the data check settled on, before the Quant needs it. The
+        first fetch of an instrument reads its whole history to place the holdout, so it can
+        take many minutes; it resumes where the cache left off if interrupted."""
+        def start(source: str, ticker: str, tf: str) -> None:
+            self._say(idea_id, f"fetching {ticker} {tf} from {source} — the first fetch reads the "
+                      "whole history to place the holdout, so this can take many minutes; "
+                      "it resumes where the cache left off", 1)
+
+        def done(row: dict) -> None:
+            self._say(idea_id, f"✔ {row['instrument']} {row['timeframe']}: "
+                      + (f"{row['bars']:,} bars " if row.get("bars") else "")
+                      + (f"{str(row.get('first'))[:10]} → {str(row.get('last'))[:10]}, "
+                         if row.get("first") else "")
+                      + (f"holdout starts {str(row['holdout_start'])[:10]}"
+                         if row.get("holdout_start") else "no holdout carved (history too short)")
+                      + f"  ({row['seconds']:.0f}s)", 2)
+
+        def warm(source: str, ticker: str, tf: str) -> dict:
+            with watching(lambda m: self._say(idea_id, m, 2), self.cfg.cache_root, source, ticker,
+                          tf, self.cfg.fetch_tick_s):
+                return self.fetcher(source, ticker, tf)
+
+        rows = warm_rows(self.cfg.ideas_dir, idea_id, warm=warm, on_start=start, on_done=done)
+        write_data_fetch(self.cfg.ideas_dir, idea_id, rows)
+
     def _check_strategy(self, name: str, spec: Any) -> list[str]:
         from .strategy_check import check_strategy_isolated
         return check_strategy_isolated(self.cfg.strategies_dir, name, spec)
@@ -335,6 +365,9 @@ class Driver:
             return self._check_data(idea_id)
         if act.step == "request_forward_test":
             return self._request_forward_test(idea_id)
+        if act.step == "fetch_data":
+            self._fetch_data(idea_id)
+            return None
         if act.step == "spawn_children":
             spawn_children(idea_id, book=self.book, store=self.store)
             return None

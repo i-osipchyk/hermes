@@ -104,6 +104,8 @@ def test_testing_runs_the_unrun_variants_then_asks_the_validator(book, store):
     idea = _at(book, "testing")
     store.write(idea.id, "plan", good_plan(), role="quant")
     store.approve_plan(idea.id, reviewer="v", role="validator")
+    assert _act(idea, store) == ("driver", "fetch_data")           # the data is warmed first
+    (store.root / idea.id / "data_fetch.json").write_text('{"rows": []}')
     assert _act(idea, store) == ("quant", "run_variants")
     assert _act(idea, store, ran_variants={"v1"}) == ("quant", "run_variants")
     assert _act(idea, store, ran_variants={"v1", "v2"}) == ("validator", "validate")
