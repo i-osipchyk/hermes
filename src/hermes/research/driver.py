@@ -29,10 +29,12 @@ from . import data_check as _data_check
 from .approvals import ApprovalBook
 from .artifacts import (
     ArtifactStore,
+    validate_lessons,
     validate_plan,
     validate_spec,
     validate_validation,
 )
+from .children import spawn_children
 from .code_review import MAX_CODE_ROUNDS, code_state, rounds
 from .context import build_context, render_context
 from .data_check import DataCheck, check_spec_data, write_data_check
@@ -40,7 +42,7 @@ from .dev_flow import DevFlow, ExtensionLimit
 from .ideas import IdeaBook, IllegalTransition, lacks_source_link
 from .jsonsafe import encode_nonfinite
 from .ledger import RunLedger
-from .pipeline import Action, next_action, ran_variants
+from .pipeline import Action, next_action, ran_variants, variants_without_trades
 from .reads import ReadsLog
 from .roles import STEP_ROLE, RoleRunner, RunResult
 from .trials import TrialRegistry
@@ -54,7 +56,7 @@ DEFAULT_MAX_ATTEMPTS = 3          # 1 try + 2 retries
 TRANSITION_STEPS = {"mark_quantified": "quantified", "mark_coded": "coded",
                     "mark_testing": "testing", "resume_from_infra": "quantified"}
 _DRIVER_STEPS = (*TRANSITION_STEPS, "reject_idea", "unlock_holdout", "check_data",
-                 "request_forward_test")
+                 "request_forward_test", "spawn_children")
 
 
 @contextmanager
@@ -135,7 +137,8 @@ class Driver:
                  filler: Callable[..., Any] | None = None,
                  devflow: DevFlow | None = None,
                  data_checker: Callable[[Any], DataCheck] | None = None,
-                 analyzer: Callable[[str, str], None] | None = None):
+                 analyzer: Callable[[str, str], None] | None = None,
+                 strategy_checker: Callable[[str, Any], list[str]] | None = None):
         self.cfg, self.runner = cfg, runner
         self.book = IdeaBook(cfg.ideas_file, holdout_dir=cfg.ideas_dir)
         self.store = ArtifactStore(cfg.ideas_dir)
@@ -145,6 +148,7 @@ class Driver:
         self.filler = filler
         self.data_checker = data_checker or self._default_data_check
         self.analyzer = analyzer or self._cli_analyze
+        self.strategy_checker = strategy_checker or self._check_strategy
         self.devflow = devflow or DevFlow(cfg.repo, cfg.ideas_dir)
 
     # --- the loop ---------------------------------------------------------------------
@@ -266,6 +270,21 @@ class Driver:
             "detail": check.summary()})
         return None
 
+    def _check_strategy(self, name: str, spec: Any) -> list[str]:
+        from .strategy_check import check_strategy_isolated
+        return check_strategy_isolated(self.cfg.strategies_dir, name, spec)
+
+    def _strategy_problems(self, idea_id: str) -> list[str]:
+        """Build every strategy file the idea rests on (its own, and any a plan variant names)."""
+        from .code_review import strategy_names
+
+        idea = self.book.get(idea_id)
+        spec = self.store.read(idea_id, "spec")
+        out: list[str] = []
+        for name in strategy_names(idea, self.store.read(idea_id, "plan")):
+            out += [f"{name}: {p}" for p in self.strategy_checker(name, spec)]
+        return out
+
     def _request_forward_test(self, idea_id: str) -> dict:
         """Park the owner's decision on a validated idea with a computed digest: the numbers, the
         Researcher's reading, and whether it is a new bet or one already in the book."""
@@ -284,6 +303,13 @@ class Driver:
             return self._check_data(idea_id)
         if act.step == "request_forward_test":
             return self._request_forward_test(idea_id)
+        if act.step == "spawn_children":
+            spawn_children(idea_id, book=self.book, store=self.store)
+            return None
+        if act.step == "mark_coded":                  # coded means it builds, not that a file exists
+            problems = self._strategy_problems(idea_id)
+            if problems:
+                raise RuntimeError("the strategy does not build: " + "; ".join(problems))
         if act.step in TRANSITION_STEPS:
             self.book.update(idea_id, status=TRANSITION_STEPS[act.step],
                              reason=f"driver: {act.step}")
@@ -390,12 +416,23 @@ class Driver:
                 return ["the idea has no strategy (`hermes ideas set <idea> --strategy <name>`)"]
             if not list(Path(self.cfg.strategies_dir).rglob(f"{name}.py")):
                 return [f"strategy file {name}.py is not under {self.cfg.strategies_dir}"]
-            return []
+            return self._strategy_problems(idea_id)         # it builds, not just exists
         if step == "run_variants":
             plan = s.read(idea_id, "plan")
-            missing = [v["id"] for v in (plan.variants if plan else [])
-                       if v["id"] not in ran_variants(self.ledger, idea_id)]
-            return [f"variants not run: {', '.join(missing)}"] if missing else []
+            ran = ran_variants(self.ledger, idea_id)
+            missing = [v["id"] for v in (plan.variants if plan else []) if v["id"] not in ran]
+            if not missing:
+                return []
+            st = code_state(self.book.get(idea_id), plan, s, self.cfg.strategies_dir)
+            if st.pending or st.objected:       # the code changed to fix it: it is read before it runs
+                return []
+            silent = [v for v in missing if v in variants_without_trades(self.ledger, idea_id)]
+            if silent:
+                return [f"variant(s) {', '.join(silent)} ran but produced no trades, so there is "
+                        "nothing to judge. Find out why with `hermes run … --diagnostic` (a window "
+                        "with no data, a filter that never fires, a bug) and fix the strategy; "
+                        "an edit is read by the Validator before it runs again"]
+            return [f"variants not run: {', '.join(missing)}"]
         if step in ("review_code", "fix_strategy"):
             idea = self.book.get(idea_id)
             st = code_state(idea, s.read(idea_id, "plan"), s, self.cfg.strategies_dir)
@@ -409,7 +446,7 @@ class Driver:
             if step == "fix_strategy" and st.objected:
                 return [f"{', '.join(st.objected)} is unchanged since the objections; "
                         "fix what the review asked for"]
-            return []
+            return self._strategy_problems(idea_id) if step == "fix_strategy" else []
         if step == "validate":
             v = s.read(idea_id, "validation")
             return ["validation.json was not written"] if v is None else validate_validation(v)
@@ -419,7 +456,12 @@ class Driver:
                 return ["the plan was not amended (`hermes pipeline amend-plan`)"]
             return validate_plan(plan)
         if step == "reflect":
-            return [] if s.read(idea_id, "lessons") is not None else ["lessons.json was not written"]
+            lessons = s.read(idea_id, "lessons")
+            if lessons is None:
+                return ["lessons.json was not written"]
+            return validate_lessons(
+                lessons, idea_status=self.book.get(idea_id).status,
+                has_runs=any(e.meta.idea == idea_id for e in self.ledger.entries()))
         if step == "build_infra":
             return []                              # verified by DevFlow.submit
         return []

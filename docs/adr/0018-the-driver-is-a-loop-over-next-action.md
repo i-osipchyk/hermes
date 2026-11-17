@@ -47,6 +47,15 @@ survive a crash or a token limit, and never decide for the owner.
   rule-based recommendation (approve / review as redundant / do not approve: no holdout, or
   validated before one existed). A denial returns the idea to `validated` and is not asked again.
   Approval sets `ready_to_forward_test`, which is a suggestion: Hermes has no live venue.
+- **`coded` means it builds, a variant that did not trade did not run, and a reflection says
+  something.** `write_strategy`, `fix_strategy` and `mark_coded` run `check_strategy` in a
+  subprocess (HERMES_RESEARCH=1; the file is the agent's code): it imports, `build_backtest()`
+  returns a fresh `Strategy` each call, its base timeframe is one of the spec's, it declares no more
+  parameters than the spec named. Running on bars is still the first `hermes run`. `ran_variants`
+  counts only runs with trades; a silent variant is a failed step unless the code was edited (then it
+  is read before it runs again). `lessons.json` has a shape (`validate_lessons`), and each
+  `next_hypotheses` entry becomes a raw child idea (`children.py`: parent set, `informed_by`
+  including the parent, source `data`, deduped, at most 3, recorded in `children.json`).
 - **Code is read before it is trusted.** After the Quant writes a strategy the Validator reads it
   against the spec (`review_code`), approves or objects, the Quant fixes (`fix_strategy`), and it is
   read again until approved; five rounds of objections park the idea for the owner. An approval is

@@ -44,7 +44,8 @@ class Project:
         self.data_verdict = "ok"
         self.analyzed: list[tuple[str, str]] = []
         self.driver = Driver(self.cfg, self.runner, unlocker=self.unlock, filler=self.fill,
-                             data_checker=self.data_check, analyzer=self.analyze, **driver_kw)
+                             data_checker=self.data_check, analyzer=self.analyze,
+                             strategy_checker=lambda name, spec: [], **driver_kw)
         self.book, self.store = self.driver.book, self.driver.store
         self.ledger, self.approvals = self.driver.ledger, self.driver.approvals
         self.unlocked: list[str] = []
@@ -69,8 +70,10 @@ class Project:
                 failure={"kind": "no_edge", "assumption": "momentum persists"}
                 if self.recommendation == "reject" else None,
                 override_reason="")),
-            ("researcher", "reflect"): lambda i, p: self.store.write(
-                i, "lessons", Lessons(outcome="done")),
+            ("researcher", "reflect"): lambda i, p: self.store.write(i, "lessons", Lessons(
+                outcome="done", would_change_my_mind="a different instrument",
+                tested={"clusters": ["c1"]},
+                failure={"kind": "no_edge", "assumption": "momentum persists"})),
         }
 
     def _review_code(self, idea, prompt):

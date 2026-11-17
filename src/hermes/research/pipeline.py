@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from .artifacts import validate_spec, variants_hash
+from .children import read_children
 from .code_review import code_state
 from .data_check import read_data_check
 from .dev_flow import read_extensions
@@ -123,15 +124,32 @@ def next_action(idea: Any, store: Any, *, ran_variants: set[str] | None = None,
     if s in ("validated", "rejected"):
         if lessons is None:
             return Action("researcher", "reflect", (), ("lessons.json",))
+        if read_children(store.root, idea.id) is None:       # what it proposed becomes backlog
+            return Action("driver", "spawn_children", ("lessons.json",), ("children.json",))
         if s == "validated" and not _forward_declined(approvals, idea.id):
             return Action("driver", "request_forward_test", ("lessons.json",),
                           ("a forward_test approval",))
     return None
 
 
+def _trades(ledger: Any, key: str) -> int:
+    rec = ledger.load(key)
+    return len(rec.trades) if rec else 0
+
+
 def ran_variants(ledger: Any, idea_id: str) -> set[str]:
+    """The planned variants that have a run **with trades**. A variant that ran and never traded
+    is not a variant that ran: there is nothing to judge."""
     return {e.meta.variant for e in ledger.entries()
+            if e.meta.idea == idea_id and e.meta.variant and _trades(ledger, e.key) > 0}
+
+
+def variants_without_trades(ledger: Any, idea_id: str) -> list[str]:
+    """Variants that were run but never traded (a filter that never fires, a window with no
+    data, a bug) — the ones ``ran_variants`` does not count."""
+    seen = {e.meta.variant for e in ledger.entries()
             if e.meta.idea == idea_id and e.meta.variant}
+    return sorted(seen - ran_variants(ledger, idea_id))
 
 
 def status_report(book: Any, store: Any, approvals: Any, ledger: Any,

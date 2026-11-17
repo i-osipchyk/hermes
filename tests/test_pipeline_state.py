@@ -122,6 +122,11 @@ def test_the_validators_verdict_decides_what_follows(book, store, verdict, expec
     assert _act(idea, store, ran_variants={"v1", "v2"}) == expected
 
 
+def _children_done(store, idea_id):
+    (store.root / idea_id).mkdir(parents=True, exist_ok=True)
+    (store.root / idea_id / "children.json").write_text('{"spawned": [], "skipped": []}')
+
+
 def test_blocked_and_decided_ideas(book, store):
     assert _act(_at(book, "needs_infra"), store) == ("developer", "build_infra")
     assert _act(_at(book, "awaiting_approval", approval_id="a1"), store) == (
@@ -129,10 +134,14 @@ def test_blocked_and_decided_ideas(book, store):
     rejected = _at(book, "rejected")
     assert _act(rejected, store) == ("researcher", "reflect")
     store.write(rejected.id, "lessons", Lessons(outcome="x"), role="researcher")
+    assert _act(rejected, store) == ("driver", "spawn_children")       # what it proposed -> backlog
+    _children_done(store, rejected.id)
     assert _act(rejected, store) is None
     validated = _at(book, "validated")
     assert _act(validated, store) == ("researcher", "reflect")
     store.write(validated.id, "lessons", Lessons(outcome="x"), role="researcher")
+    assert _act(validated, store) == ("driver", "spawn_children")
+    _children_done(store, validated.id)
     assert _act(validated, store) == ("driver", "request_forward_test")
     assert _act(_at(book, "parked"), store) is None
     assert _act(_at(book, "ready_to_forward_test"), store) is None

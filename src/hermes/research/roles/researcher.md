@@ -20,8 +20,12 @@ Start from the context pack in your prompt; do not re-read the backlog. Write ar
 - **add_source:** the spec is written but the idea has no source link. Find the paper, book or
   data page it comes from (web search) and record it with `hermes ideas set <idea> --link <url>`.
   Link what actually supports the claim; if you cannot find one, say so in your reply and write none.
-- **reflect:** what was tested (cluster ids, run keys), what failed and which assumption it was, what
-  would change your mind, the next hypotheses (each with `informed_by`), infra gaps, surprises.
+- **reflect:** what was tested (`tested`: the cluster ids and run keys), `outcome`, `failure` (kind and
+  the assumption that broke; required when it was rejected), `would_change_my_mind`, `next_hypotheses`
+  (each a `title`, a `hypothesis` and `informed_by`, a list of idea ids, `[]` if none), infra gaps,
+  surprises. An empty or one-word reflection is refused. Each next hypothesis becomes a raw child
+  idea in the backlog (at most 3, deduped against what exists), with this idea as its parent — so
+  propose only what these results actually suggest.
 
 Never read another idea's results unless you name it in `informed_by`. Never judge your own idea's
 numbers: the Validator does that.

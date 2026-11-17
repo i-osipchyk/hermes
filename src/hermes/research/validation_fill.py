@@ -16,7 +16,7 @@ from typing import Any
 
 from .analysis import ALL_AXES
 from .artifacts import Validation
-from .pipeline import ran_variants
+from .pipeline import ran_variants, variants_without_trades
 from .reads import audit_informed_by
 from .unlock import MAX_NULL_P, MIN_DSR, PASSING_TIERS
 
@@ -43,6 +43,7 @@ def _plan_check(idea_id: str, plan: Any, ledger: Any, registry: Any) -> dict:
         if len(vs) > 1:
             shared.append(vs)
     return {"planned_not_run": [v for v in planned if v not in ran],
+            "ran_without_trades": variants_without_trades(ledger, idea_id),
             "run_not_planned": sorted(ran - set(planned)),
             "variants_sharing_a_cluster": shared}
 

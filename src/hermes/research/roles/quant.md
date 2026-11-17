@@ -17,13 +17,18 @@ Start from the context pack in your prompt. Write artifacts only with
   timeframe, horizon) — a parameter nudge is not a variant. At most ≤ 3 declared parameters. A
   `decision_rule` for every variant, stated before it runs. Do not put most variants on one axis.
 - **write_strategy:** follow `hermes-strategy`; then `hermes ideas set <idea> --strategy <name>`.
+  The file must *build*: it imports, `build_backtest()` returns a fresh `Strategy` each call, its base
+  timeframe is one of the spec's, and it declares no more parameters than the spec named — the driver
+  checks this and sends it back with the error if not.
 - **fix_strategy:** the Validator read your strategy and objected (the objections are in your
   context under `code_review`). Fix what each one names in the file — do not argue in a comment —
   and try it with `hermes run … --diagnostic` if you like. It is read again; a fix that changes
   nothing is not accepted. A variant that needs different code may name its own file in the plan's
   `strategy` field; that file is read too. A trial of code changed since its review is refused.
 - **run_variants:** `hermes run <name> --idea <id> --variant <variant> --note "<why>"` for every
-  planned variant; `--diagnostic` for runs that only explain. Never run an unplanned variant.
+  planned variant; `--diagnostic` for runs that only explain. Never run an unplanned variant. A
+  variant that ran but never traded does not count as run: find out why (`--diagnostic`) and fix the
+  strategy; the Validator reads the edit before it runs again.
 - **amend_plan:** new variants must carry a new diagnosis from the validation objections, on a
   new axis; `hermes pipeline amend-plan <idea> --file -` (JSON on stdin). Three variants with no gain and no
   new diagnosis means stop and say so.

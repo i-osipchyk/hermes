@@ -441,6 +441,33 @@ def validate_plan(plan: Plan) -> list[str]:
     return out
 
 
+def validate_lessons(lessons: Lessons, *, idea_status: str, has_runs: bool) -> list[str]:
+    """Problems with a reflection's *shape* (empty = valid). Whether the reading is wise is
+    not for Hermes to say; that it says something, and says it in a form the next iteration can
+    use, is."""
+    from .ideas import FAILURE_KINDS
+
+    out = []
+    if not lessons.outcome.strip():
+        out.append("outcome is missing (what happened, in a sentence the next iteration can use)")
+    if not lessons.would_change_my_mind.strip():
+        out.append("would_change_my_mind is missing (what evidence would reverse the conclusion)")
+    if has_runs and not lessons.tested:
+        out.append("tested is empty (the cluster ids and run keys this reading rests on)")
+    if idea_status == "rejected":
+        f = lessons.failure or {}
+        if not f.get("assumption"):
+            out.append("a rejected idea needs failure.assumption (which assumption broke)")
+        if f.get("kind") not in FAILURE_KINDS:
+            out.append(f"failure.kind must be one of {', '.join(FAILURE_KINDS)}")
+    for n, h in enumerate(lessons.next_hypotheses, 1):
+        if not str(h.get("title", "")).strip() or not str(h.get("hypothesis", "")).strip():
+            out.append(f"next_hypotheses[{n}] needs a title and a hypothesis")
+        if not isinstance(h.get("informed_by"), list):
+            out.append(f"next_hypotheses[{n}] needs informed_by (a list of idea ids; [] if none)")
+    return out
+
+
 def validate_validation(v: Validation) -> list[str]:
     """Problems with a *finished* verdict's shape (empty = valid)."""
     out = []
