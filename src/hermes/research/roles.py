@@ -40,8 +40,22 @@ STEP_ROLE = {
 # is by message (the CLI gives no structured code); a miss is a failed step (retried, then
 # parked), never silent success.
 _LIMIT = re.compile(
-    r"usage limit|limit reached|hit your [\w\- ]{0,20}limit|\d[\w\-]* limit reached|rate.?limit"
-    r"|quota|resets? (?:at|in|on)? ?(?:\w{3} )?\d|try again later", re.I)
+    r"usage limit|limit reached|hit your [\w\- ]{0,20}limit|\d[\w\-]* limit reached"
+    r"|resets? (?:at|in|on)? ?(?:\w{3} )?\d|try again later", re.I)
+# Failures that are not the subscription limit and not the step's fault. An authentication failure
+# will fail every step the same way until you log in; a network or service error usually clears.
+# Neither is a reason to retry three times and park the idea.
+_AUTH = re.compile(r"invalid api key|please run /login|not logged in|authentication[_ ]?(?:error|failed)"
+                   r"|unauthorized|oauth token (?:has )?expired|invalid (?:x-api-key|bearer)", re.I)
+_TRANSIENT = re.compile(r"overloaded|econnreset|etimedout|enotfound|econnrefused|could not connect"
+                        r"|connection (?:error|reset|refused|closed)|socket hang up|service unavailable"
+                        r"|api error: (?:429|5\d\d)|rate[_ ]limit_error|temporarily unavailable"
+                        r"|network (?:error|is unreachable)", re.I)
+# Credentials that make `claude -p` bill the API per token instead of using the subscription login
+# (and an API key takes precedence over the login). Roles are meant to run on the subscription.
+API_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
+           "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+           "AWS_BEARER_TOKEN_BEDROCK")
 _RESET = re.compile(r"resets?\s+(?:at\s+|in\s+|on\s+)?([^.\n]+)", re.I)
 
 
@@ -67,6 +81,7 @@ class RunResult:
     model: str = ""
     turns: int = 0
     denials: int = 0                     # tool calls the permission guard refused
+    reason: str = ""                     # "limit" | "auth" | "transient" when not the step's fault
 
 
 class RoleRunner(Protocol):
@@ -135,7 +150,13 @@ def parse_result(stdout: str, stderr: str, returncode: int, model: str = "") -> 
         reset = _RESET.search(text)
         return RunResult(ok=False, paused=True, reset_at=reset.group(1).strip() if reset else None,
                          tokens=tokens, session_id=sid, error=text[:300], model=model,
-                         turns=turns, denials=denials)
+                         turns=turns, denials=denials, reason="limit")
+    if failed and _AUTH.search(text):
+        return RunResult(ok=False, tokens=tokens, session_id=sid, error=text[:300], model=model,
+                         turns=turns, denials=denials, reason="auth")
+    if failed and _TRANSIENT.search(text):
+        return RunResult(ok=False, tokens=tokens, session_id=sid, error=text[:300], model=model,
+                         turns=turns, denials=denials, reason="transient")
     return RunResult(ok=not failed, tokens=tokens, session_id=sid, model=model,
                      error=text[:300] if failed else "", turns=turns, denials=denials)
 
@@ -159,8 +180,23 @@ class ClaudeCodeRunner:
             cmd += ["--disallowedTools", *rd.tools_deny]
         return cmd
 
+    def api_credentials(self) -> list[str]:
+        """API credentials in the environment that would make role sessions bill the API. They
+        are removed for the session unless ``HERMES_ROLE_ALLOW_API=1`` says that is wanted."""
+        if os.environ.get("HERMES_ROLE_ALLOW_API") == "1":
+            return []
+        return [k for k in API_ENV if os.environ.get(k)]
+
+    def warnings(self) -> list[str]:
+        found = self.api_credentials()
+        return ([f"{', '.join(found)} is set in this environment; role sessions run on your "
+                 "subscription, so it is removed for them (HERMES_ROLE_ALLOW_API=1 to bill the "
+                 "API instead)"] if found else [])
+
     def env(self, role: str, idea: str) -> dict[str, str]:
         env = {**os.environ, "HERMES_ROLE": role, "HERMES_IDEA": idea, "HERMES_RESEARCH": "1"}
+        for k in self.api_credentials():
+            env.pop(k, None)
         venv_bin = Path(self.repo) / ".venv" / "bin"
         if venv_bin.is_dir():             # so `hermes` is this repo's, whatever env launched the driver
             env["PATH"] = f"{venv_bin}{os.pathsep}{env.get('PATH', '')}"

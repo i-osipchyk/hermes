@@ -21,6 +21,7 @@ from pathlib import Path
 
 from .ideas import IdeaBook
 from .jsonsafe import decode_nonfinite, encode_nonfinite
+from .locking import atomic_write_text, file_lock
 
 DEFAULT_APPROVALS_PATH = Path("research/approvals.json")
 KINDS = ("advisor", "instrument_change", "engine_semantics", "dev_merge", "forward_test", "other")
@@ -76,9 +77,7 @@ class ApprovalBook:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         text = json.dumps(encode_nonfinite([asdict(a) for a in items]), indent=2,
                           allow_nan=False) + "\n"
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(text)
-        os.replace(tmp, self.path)
+        atomic_write_text(self.path, text)
 
     def all(self, *, pending_only: bool = False, idea: str | None = None) -> list[Approval]:
         out = self._load()
@@ -100,10 +99,20 @@ class ApprovalBook:
 
     # --- the two operations ----------------------------------------------------
 
+    def _lock(self):
+        return file_lock(self.path.with_suffix(".lock"))
+
     def park(self, idea: str, kind: str, question: str, recommendation: str, *,
              evidence: list[str] | None = None, estimate: dict | None = None,
              branch: str | None = None, digest: dict | None = None) -> Approval:
         """Create the approval and park the idea on it (one history entry)."""
+        with self._lock():
+            return self._park(idea, kind, question, recommendation, evidence=evidence,
+                              estimate=estimate, branch=branch, digest=digest)
+
+    def _park(self, idea: str, kind: str, question: str, recommendation: str, *,
+              evidence: list[str] | None = None, estimate: dict | None = None,
+              branch: str | None = None, digest: dict | None = None) -> Approval:
         if kind not in KINDS:
             raise ValueError(f"unknown approval kind {kind!r}. Known: {', '.join(KINDS)}")
         target = self.ideas.get(idea)
@@ -124,6 +133,11 @@ class ApprovalBook:
         """The owner's decision. ``approved`` resumes the idea (``forward_test`` makes it
         ``ready_to_forward_test``); ``denied`` returns it (advisor, forward_test) or parks it,
         or rejects it when ``deny_to="rejected"``."""
+        with self._lock():
+            return self._answer(id_or_prefix, decision, note, deny_to=deny_to, by=by)
+
+    def _answer(self, id_or_prefix: str, decision: str, note: str = "", *,
+                deny_to: str | None = None, by: str | None = None) -> Approval:
         role = os.environ.get("HERMES_ROLE")
         if role not in (None, "", "owner"):
             raise ApprovalPermission(f"role {role!r} cannot answer an approval; only the owner can")

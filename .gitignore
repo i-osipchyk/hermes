@@ -37,3 +37,7 @@ research/output/
 
 # MT5 tester logs used by the Aero EA research (1.8 GB) — local evidence, never commit
 research/aero/logs/
+
+# advisory lock files (flock): ideas.lock, approvals.lock, research/ideas/<id>/.driver.lock
+research/*.lock
+research/ideas/*/.driver.lock

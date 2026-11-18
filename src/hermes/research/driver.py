@@ -43,6 +43,7 @@ from .dev_flow import DevFlow, ExtensionLimit
 from .ideas import IdeaBook, IllegalTransition, lacks_source_link
 from .jsonsafe import encode_nonfinite
 from .ledger import RunLedger
+from .locking import LockHeld, file_lock
 from .pipeline import Action, next_action, ran_variants, variants_without_trades
 from .progress import Progress
 from .reads import ReadsLog
@@ -96,6 +97,14 @@ class DriverConfig:
     repo: Path = field(default_factory=Path.cwd)
     max_steps: int = DEFAULT_MAX_STEPS
     max_attempts: int = DEFAULT_MAX_ATTEMPTS
+    sleep: Callable[[float], None] = time.sleep         # injected in tests
+    # waits before a network or service blip pauses the run (it is not the step's fault)
+    transient_backoff: tuple[float, ...] = (30.0, 120.0, 300.0)
+    fetch_retries: int = 2                  # extra tries for a failed data fetch; the cache keeps its ranges
+    fetch_backoff: tuple[float, ...] = (15.0, 60.0)
+    # one idea's steps and tokens across every invocation, before it asks for another budget
+    max_idea_steps: int = 150
+    max_idea_tokens: int = 20_000_000
     cache_root: Path = Path(".hermes_cache/bars")
     null_n: int = 200            # time-shifted replays of the null axis (the costly part of validate)
     fetch_tick_s: float = 30.0   # how often a long data fetch says how far it has got
@@ -112,7 +121,7 @@ class RunSummary:
 
     @property
     def exit_code(self) -> int:
-        return {"paused": EXIT_PAUSED, "stalled": 2}.get(self.stopped, 0)
+        return {"paused": EXIT_PAUSED, "stalled": 2, "locked": 2}.get(self.stopped, 0)
 
     def to_dict(self) -> dict:
         return {"idea": self.idea, "stopped": self.stopped, "detail": self.detail,
@@ -179,9 +188,25 @@ class Driver:
         summary = RunSummary(idea_id, "max_steps")
         if dry_run:
             return self._preview(idea_id, summary)
+        try:
+            with file_lock(self.cfg.ideas_dir / idea_id / ".driver.lock", blocking=False,
+                           note=f"pid {os.getpid()}"):
+                return self._run_locked(idea_id, summary, until, limit)
+        except LockHeld as e:
+            return self._stop(summary, "locked", f"another driver is already running this idea "
+                              f"({e.holder or 'pid unknown'}); two would race on its files. Wait "
+                              "for it, or stop it first")
+
+    def _run_locked(self, idea_id: str, summary: RunSummary, until: str | None,
+                    limit: int) -> RunSummary:
         head = self.book.get(idea_id)
         self._say(idea_id, f"━ idea {idea_id}  {head.title[:70]}  [{head.status}]")
+        for warning in getattr(self.runner, "warnings", lambda: [])():
+            self._say(idea_id, f"⚠ {warning}", 1)
         for _ in range(limit):
+            over = self._over_budget(idea_id)
+            if over is not None:
+                return self._stop(summary, "parked", over.detail, over.approval)
             idea = self.book.get(idea_id)
             if idea.status == "awaiting_approval":
                 a = self.approvals.get(idea.approval_id) if idea.approval_id else None
@@ -213,7 +238,8 @@ class Driver:
               approval: str | None = None) -> RunSummary:
         summary.stopped, summary.detail, summary.approval = why, detail, approval
         if why != "dry_run":
-            mark = {"done": "✔", "parked": "⏸", "paused": "⏸", "owner": "⏸", "stalled": "■"}.get(
+            mark = {"done": "✔", "parked": "⏸", "paused": "⏸", "owner": "⏸", "stalled": "■",
+                    "locked": "■"}.get(
                 why, "■")
             self._say(summary.idea, f"{mark} stopped: {why}" + (f" — {detail}" if detail else ""))
         return summary
@@ -325,9 +351,19 @@ class Driver:
                       + f"  ({row['seconds']:.0f}s)", 2)
 
         def warm(source: str, ticker: str, tf: str) -> dict:
-            with watching(lambda m: self._say(idea_id, m, 2), self.cfg.cache_root, source, ticker,
-                          tf, self.cfg.fetch_tick_s):
-                return self.fetcher(source, ticker, tf)
+            waits = list(self.cfg.fetch_backoff)[: self.cfg.fetch_retries]
+            while True:
+                try:
+                    with watching(lambda m: self._say(idea_id, m, 2), self.cfg.cache_root, source,
+                                  ticker, tf, self.cfg.fetch_tick_s):
+                        return self.fetcher(source, ticker, tf)
+                except Exception as e:  # noqa: BLE001 — a network blip: the cache keeps its ranges
+                    if not waits:
+                        raise
+                    wait = waits.pop(0)
+                    self._say(idea_id, f"⏳ fetching {ticker} {tf} failed ({str(e)[:100]}); the cache "
+                              f"keeps what it has — trying again in {wait:.0f}s", 2)
+                    self.cfg.sleep(wait)
 
         rows = warm_rows(self.cfg.ideas_dir, idea_id, warm=warm, on_start=start, on_done=done)
         write_data_fetch(self.cfg.ideas_dir, idea_id, rows)
@@ -416,25 +452,29 @@ class Driver:
             self._say(idea_id, f"▶ {step}  {role}/{_model(role)}  attempt "
                       f"{attempt}/{self.cfg.max_attempts}")
             started = time.monotonic()
-            result = self.runner.run(
-                role, idea_id, step, prompt, cwd=cwd,
-                on_event=lambda ev: self.progress.activity(idea_id, ev))
+            result = self._run_role(role, idea_id, step, prompt, cwd, attempt)
             took = time.monotonic() - started
             self._say(idea_id, f"finished in {took:.0f}s"
                       + (f" · {result.tokens // 1000}k tokens" if result.tokens else "")
                       + (f" · {result.turns} turns" if result.turns else "")
                       + (f" · {result.denials} tool call(s) refused" if result.denials else ""), 1)
-            if result.paused:
-                self._say(idea_id, "⏸ the subscription limit was hit"
-                          + (f" (resets {result.reset_at})" if result.reset_at else ""), 1)
-
+            if result.paused or result.reason in ("auth", "transient"):
+                detail = {
+                    "auth": "authentication failed (" + (result.error or "")[:120] + "); every step "
+                            "would fail the same way. Log in again (`claude`, then /login) and "
+                            "run again",
+                    "transient": "network or service trouble that did not clear after "
+                                 f"{len(self.cfg.transient_backoff)} waits (" + (result.error or "")[:120]
+                                 + "); run again when it is back",
+                }.get(result.reason, "the subscription limit was hit"
+                      + (f" (resets {result.reset_at})" if result.reset_at else "")
+                      + "; run again to resume")
+                self._say(idea_id, f"⏸ {detail}", 1)
                 self._log(idea_id, step=step, role=role, model=result.model, attempt=attempt,
                           outcome="paused", duration_s=took, tokens=result.tokens,
-                          session_id=result.session_id, reset_at=result.reset_at)
-                return {"step": step, "role": role, "outcome": "paused",
-                        "detail": f"the subscription limit was hit"
-                                  f"{f' (resets {result.reset_at})' if result.reset_at else ''}; "
-                                  "run again to resume"}
+                          session_id=result.session_id, reset_at=result.reset_at,
+                          reason=result.reason or "limit")
+                return {"step": step, "role": role, "outcome": "paused", "detail": detail}
             problems = [result.error or "the role reported failure"] if not result.ok \
                 else self._verify(idea_id, step)
             approval = None
@@ -465,6 +505,65 @@ class Driver:
                             "detail": f"{approval.kind} approval {approval.id}: {approval.question}"}
                 return {"step": step, "role": role, "outcome": "done", "attempts": attempt}
         return self._stall(idea_id, act, problems, self.cfg.max_attempts, t0)
+
+    def _run_role(self, role: str, idea_id: str, step: str, prompt: str, cwd: Path | None,
+                  attempt: int) -> RunResult:
+        """One agent run. A network or service blip is waited out and the same attempt tried
+        again (it is not the step's fault, so it does not use an attempt); the waits are bounded,
+        and what is left over pauses the run."""
+        waits = list(self.cfg.transient_backoff)
+        while True:
+            result = self.runner.run(role, idea_id, step, prompt, cwd=cwd,
+                                     on_event=lambda ev: self.progress.activity(idea_id, ev))
+            if result.reason != "transient" or not waits:
+                return result
+            wait = waits.pop(0)
+            self._say(idea_id, f"⏳ network or service trouble ({(result.error or '')[:100]}); "
+                      f"waiting {wait:.0f}s, then the same attempt again (not counted)", 1)
+            self._log(idea_id, step=step, role=role, attempt=attempt, outcome="transient",
+                      detail=(result.error or "")[:200], waited_s=wait)
+            self.cfg.sleep(wait)
+
+    # --- a ceiling per idea, across invocations ----------------------------------------
+
+    def _spent(self, idea_id: str) -> tuple[int, int]:
+        path = self.cfg.ideas_dir / idea_id / "run.jsonl"
+        steps = tokens = 0
+        if path.exists():
+            for line in path.read_text().splitlines():
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                tokens += int(row.get("tokens") or 0)           # spent is spent, even on a pause
+                if row.get("outcome") not in ("transient", "paused"):
+                    steps += 1                                   # a wait is not a step
+        return steps, tokens
+
+    def _over_budget(self, idea_id: str) -> RunSummary | None:
+        """``max_idea_steps`` and ``max_idea_tokens`` bound one idea across every invocation. A
+        `continue` verdict that never converges, or variants that collapse into one cluster, would
+        otherwise loop for as long as someone keeps running it. Each budget you approve extends
+        both ceilings by one more base amount."""
+        granted = sum(1 for a in self.approvals.all(idea=idea_id)
+                      if a.question.startswith("idea_budget") and a.status == "approved")
+        steps, tokens = self._spent(idea_id)
+        cap_steps = self.cfg.max_idea_steps * (1 + granted)
+        cap_tokens = self.cfg.max_idea_tokens * (1 + granted)
+        if steps < cap_steps and tokens < cap_tokens:
+            return None
+        if self.book.get(idea_id).status == "awaiting_approval":
+            return None
+        with role_env("driver", idea_id):
+            a = self.approvals.park(
+                idea_id, "other",
+                f"idea_budget used: {steps} steps (cap {cap_steps}), {tokens // 1000}k tokens "
+                f"(cap {cap_tokens // 1000}k)",
+                "read run.jsonl and pipeline.log: if the idea is converging, approve to extend the "
+                "budget by one more base amount; if it is looping, deny to park it",
+                evidence=[str(self.cfg.ideas_dir / idea_id / "run.jsonl")])
+        self._say(idea_id, f"■ {a.question}", 1)
+        return RunSummary(idea_id, "parked", detail=f"approval {a.id}: {a.question}", approval=a.id)
 
     # --- verification: outputs, not exit codes -----------------------------------------
 

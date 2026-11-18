@@ -23,6 +23,7 @@ Hermes artifact that should be committed.
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
@@ -30,6 +31,8 @@ import uuid
 from dataclasses import asdict, dataclass, field, fields
 from datetime import UTC, datetime
 from pathlib import Path
+
+from .locking import atomic_write_text, file_lock
 
 DEFAULT_IDEAS_PATH = Path("research/ideas.json")
 DEFAULT_IDEAS_DIR = Path("research/ideas")      # per-idea artifacts: <id>/holdout.json, …
@@ -178,6 +181,15 @@ def _targets(idea: Idea) -> frozenset[str]:
     return frozenset(out)
 
 
+def _locked(fn):
+    """Run a read-modify-write method of :class:`IdeaBook` under its file lock."""
+    @functools.wraps(fn)
+    def wrapper(self, *args, **kwargs):
+        with self._lock():
+            return fn(self, *args, **kwargs)
+    return wrapper
+
+
 @dataclass
 class IdeaBook:
     """The backlog, persisted as one JSON file."""
@@ -199,8 +211,12 @@ class IdeaBook:
         return [Idea.from_dict(d) for d in raw]
 
     def _save(self, ideas: list[Idea]) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps([i.to_dict() for i in ideas], indent=2))
+        atomic_write_text(self.path, json.dumps([i.to_dict() for i in ideas], indent=2))
+
+    def _lock(self):
+        """Every change is read-modify-write: hold this while doing one, so two processes cannot
+        each read the old list and have the second write erase the first."""
+        return file_lock(self.path.with_suffix(".lock"))
 
     # --- reading -----------------------------------------------------------
 
@@ -261,6 +277,7 @@ class IdeaBook:
 
     # --- writing -----------------------------------------------------------
 
+    @_locked
     def add(
         self,
         title: str,
@@ -301,6 +318,7 @@ class IdeaBook:
         self._save(ideas)
         return idea
 
+    @_locked
     def update(self, id_or_prefix: str, *, reason: str = "", approval: object = None,
                **changes: object) -> Idea:
         """Change fields on an idea; ``run_keys``, ``tags``, ``informed_by`` and ``links`` are
@@ -356,6 +374,7 @@ class IdeaBook:
         """Where each idea's artifacts live (``holdout_dir`` is the older name for it)."""
         return self.holdout_dir
 
+    @_locked
     def reopen(self, id_or_prefix: str, reason: str) -> Idea:
         """The one way out of ``rejected``: back to ``quantified``, with a recorded reason.
         There is no force; an agent with a shell would use it."""
@@ -452,6 +471,7 @@ class IdeaBook:
         rec = json.loads(path.read_text())
         return rec.get("state") == "done" and rec.get("passed") is True
 
+    @_locked
     def remove(self, id_or_prefix: str) -> Idea:
         target = self.get(id_or_prefix)
         self._save([i for i in self._load() if i.id != target.id])

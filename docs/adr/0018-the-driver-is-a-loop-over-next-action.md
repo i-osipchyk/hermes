@@ -67,6 +67,18 @@ survive a crash or a token limit, and never decide for the owner.
   run as a planned variant rather than "outside the plan". `hermes run` refuses a window whose start
   is not before its end (the first live run took a strategy's default start of 2026-01-01 with
   `--end 2024-05-30`), and a run with no trades is not a trial cluster (it inflated N_eff from 3 to 4).
+- **State and spend are protected from the process dying or running twice.** `ideas.json` and
+  `approvals.json` are written atomically (temp file, fsync, rename) and every update holds an
+  advisory `flock` (the OS drops it if the holder dies); a driver holds `<idea>/.driver.lock`, so a
+  second driver on the same idea is refused instead of racing. A holdout look that was started and
+  never finished is **resumed** by the same `hermes holdout unlock` call (same run, same frozen
+  strategy, same window, no second look spent) rather than stranding the idea. Role sessions run on
+  the subscription: API credentials (`ANTHROPIC_API_KEY` and friends) are removed from their
+  environment unless `HERMES_ROLE_ALLOW_API=1`. Authentication failures pause the run (no retries, no
+  parking); a network or service blip is waited out (30s, 2m, 5m, not counted as an attempt) before it
+  pauses; a failed data fetch is retried twice. One idea is bounded to 150 steps and 20M tokens across
+  every invocation, then asks for a budget (`idea_budget` approval; each one granted adds another
+  base amount).
 - **Code is read before it is trusted.** After the Quant writes a strategy the Validator reads it
   against the spec (`review_code`), approves or objects, the Quant fixes (`fix_strategy`), and it is
   read again until approved; five rounds of objections park the idea for the owner. An approval is

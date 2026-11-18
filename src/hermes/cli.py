@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING, Any
 from . import __version__
 from .research.holdout import HoldoutSource, HoldoutViolation, base_timeframe
 from .research.jsonsafe import decode_nonfinite, encode_nonfinite
+from .research.locking import atomic_write_text
 
 if TYPE_CHECKING:
     from .research.ledger import RunLedger, RunRecord
@@ -1026,9 +1027,15 @@ def cmd_holdout_unlock(args: argparse.Namespace) -> int:
     from .research.ledger import strategy_hash
 
     ledger, book, idea, rec = _candidate(args)
-    if (Path(args.out_dir) / idea.id / "holdout.json").exists():
+    out = Path(args.out_dir) / idea.id / "holdout.json"
+    previous = json.loads(out.read_text()) if out.exists() else None
+    if previous is not None and previous.get("state") != "started":
         raise SystemExit(f"hermes: idea {idea.id} has already looked at the holdout — one look "
                          f"per idea, even if the strategy has changed since")
+    resuming = previous is not None
+    if resuming and previous.get("run_key") != rec.key:
+        raise SystemExit(f"hermes: idea {idea.id}'s look was started on run {previous.get('run_key')}"
+                         f", not {rec.key}; resume it with that run key")
     if "validated" not in book.legal_targets(idea):
         raise SystemExit(f"hermes: idea {idea.id} is {idea.status}; the holdout is only "
                          f"unlocked for an idea that is `testing`. Move it there first "
@@ -1041,34 +1048,43 @@ def cmd_holdout_unlock(args: argparse.Namespace) -> int:
     if bt.source.holdout_start(bt.symbol, base_timeframe(bt)) is None:
         raise SystemExit(f"hermes: no holdout was carved for {bt.symbol.ticker} (history too "
                          f"short), so there is nothing to unlock; the idea stays exploratory")
-    _result, gate = _measure_gate(args, ledger, book, idea, bt)
-    if not gate.passed:
-        failed = "; ".join(f"{n}: {c['value']} (need {c['need']})"
-                           for n, c in gate.checks.items() if not c["ok"])
-        raise SystemExit(f"hermes: the in-sample gate failed — {failed}. The holdout is not "
-                         f"spent on an idea that is unconvincing in-sample")
+    if not resuming:                      # a resumed look already passed the gate, and is spent
+        _result, gate = _measure_gate(args, ledger, book, idea, bt)
+        if not gate.passed:
+            failed = "; ".join(f"{n}: {c['value']} (need {c['need']})"
+                               for n, c in gate.checks.items() if not c["ok"])
+            raise SystemExit(f"hermes: the in-sample gate failed — {failed}. The holdout is not "
+                             f"spent on an idea that is unconvincing in-sample")
 
-    # --- spend the look. Mark it burned BEFORE reading: a crash mid-run still counts. ---
+    # --- spend the look. Mark it burned BEFORE reading: a crash mid-run still counts, and the
+    # next call resumes it (same run, same frozen strategy, same window) instead of spending another.
     from .research.unlock import holdout_verdict
 
     tf = base_timeframe(bt)
     held = bt.source.holdout_start(bt.symbol, tf)
-    prior = len(bt.source.looks(bt.symbol, tf))
-    out = Path(args.out_dir) / idea.id / "holdout.json"
+    mine = [lk for lk in bt.source.looks(bt.symbol, tf) if lk.get("idea") == idea.id]
+    prior = len(bt.source.looks(bt.symbol, tf)) - len(mine)     # looks by other ideas
     out.parent.mkdir(parents=True, exist_ok=True)
     now = datetime.now(UTC)
-    record = {
-        "idea": idea.id, "run_key": rec.key, "strategy": entry.name,
-        "strategy_hash": rec.meta.strategy_hash, "params": rec.meta.params,
-        "symbol": bt.symbol.ticker, "source": bt.source.name, "timeframe": str(tf),
-        "window": {"start": held.isoformat(),
-                   "end": now.replace(hour=0, minute=0, second=0, microsecond=0).isoformat()},
-        "unlocked_at": now.isoformat(), "state": "started", "passed": None,
-        "in_sample_sharpe": rec.result.get("metrics", {}).get("sharpe"),
-    }
-    out.write_text(json.dumps(encode_nonfinite(record), indent=2, allow_nan=False) + "\n")
-    bt.source.record_look(bt.symbol, tf, {"idea": idea.id, "run_key": rec.key,
-                                          "at": now.isoformat()})
+    if resuming:
+        record = previous
+        record["resumed_at"] = now.isoformat()
+        _warn(f"resuming the look that was started {record.get('unlocked_at', '?')[:19]} and "
+              "never finished; no new look is spent")
+    else:
+        record = {
+            "idea": idea.id, "run_key": rec.key, "strategy": entry.name,
+            "strategy_hash": rec.meta.strategy_hash, "params": rec.meta.params,
+            "symbol": bt.symbol.ticker, "source": bt.source.name, "timeframe": str(tf),
+            "window": {"start": held.isoformat(),
+                       "end": now.replace(hour=0, minute=0, second=0, microsecond=0).isoformat()},
+            "unlocked_at": now.isoformat(), "state": "started", "passed": None,
+            "in_sample_sharpe": rec.result.get("metrics", {}).get("sharpe"),
+        }
+    atomic_write_text(out, json.dumps(encode_nonfinite(record), indent=2, allow_nan=False) + "\n")
+    if not mine:
+        bt.source.record_look(bt.symbol, tf, {"idea": idea.id, "run_key": rec.key,
+                                              "at": now.isoformat()})
 
     _warn(f"reading the holdout {record['window']['start'][:10]} → "
           f"{record['window']['end'][:10]} (one look) …")
@@ -1081,7 +1097,7 @@ def cmd_holdout_unlock(args: argparse.Namespace) -> int:
     verdict = holdout_verdict(record["in_sample_sharpe"], holdout_result, prior)
     record.update(state="done", passed=verdict["passed"], **{
         k: verdict[k] for k in ("checks", "holdout", "required_psr", "prior_looks")})
-    out.write_text(json.dumps(encode_nonfinite(record), indent=2, allow_nan=False) + "\n")
+    atomic_write_text(out, json.dumps(encode_nonfinite(record), indent=2, allow_nan=False) + "\n")
 
     if verdict["passed"]:
         book.update(idea.id, status="validated",

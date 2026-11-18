@@ -34,11 +34,12 @@ def save_run(ledger: RunLedger, key: str, idea: str, variant: str | None, seed: 
 class Project:
     def __init__(self, tmp_path, *, runner=None, **driver_kw):
         self.tmp = tmp_path
+        self.sleeps: list[float] = []              # waits the driver would have slept
         self.cfg = DriverConfig(
             ideas_file=tmp_path / "ideas.json", ideas_dir=tmp_path / "ideas",
             approvals_file=tmp_path / "approvals.json", thesis_file=tmp_path / "thesis.md",
             runs_dir=tmp_path / "runs", strategies_dir=tmp_path / "strategies",
-            repo=tmp_path / "repo")
+            repo=tmp_path / "repo", sleep=self.sleeps.append)
         (tmp_path / "strategies").mkdir(parents=True, exist_ok=True)
         self.runner = runner or ScriptedRunner(self.happy_scripts())
         self.data_verdict = "ok"

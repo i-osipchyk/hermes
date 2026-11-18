@@ -401,3 +401,67 @@ def test_validate_does_not_recommend_unlock_for_a_random_signal(lab, capsys):
     v = driver.store.read(idea, "validation")
     assert v.recommendation != "ready_for_unlock", v.recommendation_reason
     assert "not measured" not in v.recommendation_reason     # it was measured, and failed
+
+
+# --- a look that was started and never finished ---------------------------------------------
+# The look is burned before the holdout is read, so that a crash still counts. That used to strand
+# the idea: a second unlock refused ("already looked") and nothing could finish the first.
+
+
+def _crash_in_the_holdout_read(monkeypatch):
+    import hermes.research.unlock as U
+
+    real = U.holdout_verdict
+
+    def boom(*a, **k):
+        raise KeyboardInterrupt("the terminal died while the holdout was being read")
+
+    monkeypatch.setattr(U, "holdout_verdict", boom)
+    return lambda: monkeypatch.setattr(U, "holdout_verdict", real)
+
+
+def test_a_crash_after_the_look_is_spent_resumes_without_spending_another(lab, capsys, monkeypatch):
+    idea, key = _idea_and_run(lab, capsys, "real")
+    assert _check(lab, capsys, idea, key)[0] == EXIT_OK
+    restore = _crash_in_the_holdout_read(monkeypatch)
+    assert _unlock(lab, capsys, idea, key)[0] != EXIT_OK          # the CLI reports the interrupt
+    capsys.readouterr()
+    record = json.loads((lab["tmp"] / "ideas_out" / idea / "holdout.json").read_text())
+    assert record["state"] == "started"                         # burned, unfinished
+    looks = json.loads((lab["tmp"] / "holdouts.json").read_text())
+    assert sum(len(e["looks"]) for e in looks.values()) == 1
+
+    restore()
+    code, out, err = _unlock(lab, capsys, idea, key)             # the same call, again
+
+    assert code == EXIT_OK, (out, err)
+    done = json.loads((lab["tmp"] / "ideas_out" / idea / "holdout.json").read_text())
+    assert done["state"] == "done" and done["passed"] is True and "resumed_at" in done
+    assert done["unlocked_at"] == record["unlocked_at"]           # the same look, not a new one
+    assert _status(lab, capsys, idea)["status"] == "validated"
+    looks = json.loads((lab["tmp"] / "holdouts.json").read_text())
+    assert sum(len(e["looks"]) for e in looks.values()) == 1      # still exactly one look spent
+
+
+def test_a_look_that_finished_is_still_refused(lab, capsys):
+    idea, key = _idea_and_run(lab, capsys, "real")
+    _check(lab, capsys, idea, key)
+    assert _unlock(lab, capsys, idea, key)[0] == EXIT_OK
+    code, _out, err = _unlock(lab, capsys, idea, key)
+    assert code == EXIT_ERR and "already looked" in err
+
+
+def test_a_started_look_is_resumed_only_on_the_run_it_was_started_on(lab, capsys, monkeypatch):
+    idea, key = _idea_and_run(lab, capsys, "real")
+    _check(lab, capsys, idea, key)
+    _crash_in_the_holdout_read(monkeypatch)
+    assert _unlock(lab, capsys, idea, key)[0] != EXIT_OK
+    capsys.readouterr()
+    path = lab["tmp"] / "ideas_out" / idea / "holdout.json"
+    record = json.loads(path.read_text())
+    record["run_key"] = "somethingelse"
+    path.write_text(json.dumps(record))
+
+    code, _out, err = _unlock(lab, capsys, idea, key)
+
+    assert code == EXIT_ERR and "started on run somethingelse" in err
