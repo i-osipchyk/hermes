@@ -161,7 +161,7 @@ class TrialRegistry:
         reps: list[_Fingerprint] = []
         for entry in trials:
             record = self.ledger.load(entry.key)
-            if record is None:
+            if record is None or not record.trades:     # nothing to select among: not a trial
                 continue
             fp = _fingerprint(record.result)
             for cluster, rep in zip(clusters, reps, strict=True):

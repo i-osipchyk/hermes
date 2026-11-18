@@ -174,6 +174,13 @@ def _build(args: argparse.Namespace):
     cash = args.cash if args.cash is not None else defaults.starting_cash
     params = _parse_params(args.param)
 
+    end_given = _parse_date(args.end) if args.end else None
+    if end_given is not None and end_given <= start:
+        raise SystemExit(
+            f"hermes: the window ends ({end_given:%Y-%m-%d}) before it begins "
+            f"({start:%Y-%m-%d}"
+            + ("" if args.start else f", {entry.name}'s default start; pass --start")
+            + "). A run like this trades nothing and would be recorded as a trial.")
     # Research reads go through the holdout guard (ADR-0012); a run that names no end
     # stops where the holdout starts (this also keeps a default "now" out of the key).
     bt = configured_backtest(

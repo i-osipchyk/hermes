@@ -46,8 +46,17 @@ value = 6
 ''',
     "plan": '''\
 # hermes pipeline write <idea> plan --file - <<'EOF'   ...   EOF
-# Each variant changes ONE structural axis: entry, exit, regime_filter, instrument, timeframe or
-# horizon. A parameter nudge is not an axis. No more than half the variants on one axis.
+# Exactly one variant is the baseline: the rule exactly as specified, nothing changed. Every other
+# variant is read against it, and it is run as a planned variant (--variant v0).
+# Each other variant changes ONE structural axis: entry, exit, regime_filter, instrument, timeframe
+# or horizon. A parameter nudge is not an axis. No more than half of them on one axis.
+[[variants]]
+id = "v0"
+axis = "baseline"
+change = "none: the rule as specified"
+tests = "whether the rule works at all, and what every other variant is compared with"
+decision_rule = "reference: a variant must beat this out of sample to be worth keeping"
+
 [[variants]]
 id = "v1"
 axis = "entry"

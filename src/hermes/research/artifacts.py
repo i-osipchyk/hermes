@@ -39,6 +39,7 @@ SCHEMA_VERSION = 1
 # What a plan variant may change. A parameter nudge (fast 10 → 12) is deliberately not here:
 # it is the search the plan exists to prevent.
 PLAN_AXES = ("entry", "exit", "regime_filter", "instrument", "timeframe", "horizon")
+BASELINE_AXIS = "baseline"       # the rule as specified, nothing changed: what the rest are read against
 _NUDGE_AXES = ("param", "params", "parameter", "parameters", "threshold", "nudge", "tuning")
 MAX_EXTENSIONS = 3
 MAX_PARAMETERS = 3
@@ -421,6 +422,10 @@ def validate_plan(plan: Plan) -> list[str]:
             out.append(f"duplicate variant id {vid!r}")
         seen.add(vid)
         axis = v.get("axis", "")
+        if axis == BASELINE_AXIS:
+            if not str(v.get("decision_rule", "")).strip():
+                out.append(f"variant {vid}: decision_rule is missing")
+            continue
         if axis in _NUDGE_AXES:
             out.append(f"variant {vid}: {axis!r} is a parameter nudge, not an axis — "
                        f"vary one of: {', '.join(PLAN_AXES)}")
@@ -428,7 +433,13 @@ def validate_plan(plan: Plan) -> list[str]:
             out.append(f"variant {vid}: axis {axis!r} is not one of {', '.join(PLAN_AXES)}")
         if not str(v.get("decision_rule", "")).strip():
             out.append(f"variant {vid}: decision_rule is missing")
-    axes = [v.get("axis") for v in plan.variants]
+    baselines = [v for v in plan.variants if v.get("axis") == BASELINE_AXIS]
+    if plan.variants and len(baselines) != 1:
+        out.append("a plan needs exactly one baseline variant "
+                   f"(axis = \"{BASELINE_AXIS}\": the rule as specified, nothing changed), "
+                   f"found {len(baselines)}: every other variant is read against it, and it is "
+                   "run as a planned variant rather than outside the plan")
+    axes = [v.get("axis") for v in plan.variants if v.get("axis") != BASELINE_AXIS]
     if len(axes) >= 2:
         top = max(set(axes), key=axes.count)
         if axes.count(top) * 2 > len(axes):

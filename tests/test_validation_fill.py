@@ -127,6 +127,7 @@ def test_an_undeclared_read_blocks_ready_for_unlock(env):
 
 
 def test_variants_that_collapsed_into_one_cluster_are_flagged(env):
+    env.run("k0", "v0", 77)
     env.run("k1", "v1", 1)
     rec = env.ledger.load("k1")
     env.ledger.save("k2", rec.result, rec.meta.__class__(**{**rec.meta.__dict__, "variant": "v2"}))
@@ -137,6 +138,7 @@ def test_variants_that_collapsed_into_one_cluster_are_flagged(env):
 
 
 def test_the_plan_check_names_planned_not_run_and_run_not_planned(env):
+    env.run("k0", "v0", 77)
     env.run("k1", "v1", 1)
     env.run("k9", "vX", 9)
     assert env.fill().plan_check["planned_not_run"] == ["v2"]

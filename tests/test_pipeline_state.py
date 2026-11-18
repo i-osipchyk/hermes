@@ -107,8 +107,8 @@ def test_testing_runs_the_unrun_variants_then_asks_the_validator(book, store):
     assert _act(idea, store) == ("driver", "fetch_data")           # the data is warmed first
     (store.root / idea.id / "data_fetch.json").write_text('{"rows": []}')
     assert _act(idea, store) == ("quant", "run_variants")
-    assert _act(idea, store, ran_variants={"v1"}) == ("quant", "run_variants")
-    assert _act(idea, store, ran_variants={"v1", "v2"}) == ("validator", "validate")
+    assert _act(idea, store, ran_variants={"v0", "v1"}) == ("quant", "run_variants")
+    assert _act(idea, store, ran_variants={"v0", "v1", "v2"}) == ("validator", "validate")
 
 
 @pytest.mark.parametrize("verdict,expected", [
@@ -121,7 +121,7 @@ def test_the_validators_verdict_decides_what_follows(book, store, verdict, expec
     store.write(idea.id, "plan", good_plan(), role="quant")
     store.approve_plan(idea.id, reviewer="v", role="validator")
     store.write(idea.id, "validation", Validation(verdict=verdict), role="validator")
-    assert _act(idea, store, ran_variants={"v1", "v2"}) == expected
+    assert _act(idea, store, ran_variants={"v0", "v1", "v2"}) == expected
 
 
 def _children_done(store, idea_id):

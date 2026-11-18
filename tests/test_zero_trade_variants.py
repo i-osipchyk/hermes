@@ -53,7 +53,7 @@ def test_the_run_step_names_the_variant_that_never_traded(proj):
     summary = proj.driver.run(idea)
 
     assert summary.stopped == "stalled"
-    assert "no trades" in summary.detail and "v2" in summary.detail
+    assert "no trades" in summary.detail and "v1" in summary.detail
 
 
 def test_changing_the_code_to_fix_it_is_progress_and_goes_to_review_first(proj):
@@ -89,4 +89,4 @@ def test_the_plan_check_shows_what_ran_without_trading(proj):
     _save(proj, "b", idea, "v2", seed=9, trades=False)
     check = _plan_check(idea, proj.store.read(idea, "plan"), proj.ledger,
                         TrialRegistry(proj.ledger, proj.book, ReadsLog(proj.cfg.ideas_dir)))
-    assert check["planned_not_run"] == ["v2"] and check["ran_without_trades"] == ["v2"]
+    assert check["planned_not_run"] == ["v0", "v2"] and check["ran_without_trades"] == ["v2"]

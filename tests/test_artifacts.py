@@ -140,7 +140,7 @@ def test_editing_the_variants_of_a_locked_plan_raises(store):
         {"id": "v3", "axis": "exit", "change": "x", "tests": "y", "decision_rule": "z"}])
     with pytest.raises(PlanLocked):
         store.write("i1", "plan", edited, role="quant")
-    assert len(store.read("i1", "plan").variants) == 2
+    assert len(store.read("i1", "plan").variants) == 3    # the baseline and two variants
 
 
 def test_rewriting_a_locked_plan_without_touching_variants_keeps_the_lock(store):

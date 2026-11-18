@@ -103,6 +103,8 @@ def test_a_continue_verdict_amends_the_plan_and_the_old_verdict_is_archived(proj
 
     def amend(i, p):
         plan = good_plan(variants=[
+            {"id": "v0", "axis": "baseline", "change": "none", "tests": "t",
+             "decision_rule": "reference"},
             {"id": "v3", "axis": "horizon", "change": "hold 2 sessions", "tests": "t",
              "decision_rule": "d"},
             {"id": "v4", "axis": "exit", "change": "trail", "tests": "t", "decision_rule": "d"}])

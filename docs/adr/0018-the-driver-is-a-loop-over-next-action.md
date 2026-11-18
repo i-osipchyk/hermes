@@ -61,6 +61,12 @@ survive a crash or a token limit, and never decide for the owner.
   line per step, tool call and refused tool call to stderr and appends it to
   `research/ideas/<id>/pipeline.log`. A step used to be silent for minutes and then fail on a
   refusal (the shell guard turning a JSON heredoc down) that would have been visible at second ten.
+- **A plan names its baseline, a run has a window, and an empty run is not a trial.** A plan
+  needs exactly one `baseline` variant (the rule as specified, nothing changed; it does not count
+  toward axis diversity), so the reference every other variant is read against is pre-registered and
+  run as a planned variant rather than "outside the plan". `hermes run` refuses a window whose start
+  is not before its end (the first live run took a strategy's default start of 2026-01-01 with
+  `--end 2024-05-30`), and a run with no trades is not a trial cluster (it inflated N_eff from 3 to 4).
 - **Code is read before it is trusted.** After the Quant writes a strategy the Validator reads it
   against the spec (`review_code`), approves or objects, the Quant fixes (`fix_strategy`), and it is
   read again until approved; five rounds of objections park the idea for the owner. An approval is

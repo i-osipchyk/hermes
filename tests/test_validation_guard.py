@@ -107,7 +107,9 @@ def test_validation_shape_needs_a_rationale_and_a_failure_for_reject():
 def test_a_plan_whose_variants_mostly_share_an_axis_is_refused():
     one_axis = [{"id": f"v{i}", "axis": "entry", "change": "c", "tests": "t",
                  "decision_rule": "d"} for i in range(3)]
-    assert any("same axis" in p for p in validate_plan(good_plan(variants=one_axis)))
+    assert any("same axis" in p for p in validate_plan(good_plan(variants=one_axis)))  # no baseline too
     mixed = one_axis[:1] + [{**one_axis[1], "axis": "exit"}, {**one_axis[2], "axis": "horizon"}]
-    assert validate_plan(good_plan(variants=mixed)) == []
-    assert validate_plan(good_plan(variants=one_axis[:1])) == []     # one variant: nothing to spread
+    base = {"id": "base", "axis": "baseline", "change": "none", "tests": "t", "decision_rule": "d"}
+    assert any("same axis" in p for p in validate_plan(good_plan(variants=[base, *one_axis])))
+    assert validate_plan(good_plan(variants=[base, *mixed])) == []
+    assert validate_plan(good_plan(variants=[base, *one_axis[:1]])) == []   # one variant: nothing to spread

@@ -69,7 +69,7 @@ def test_trials_plan_lists_unrun_and_unplanned_variants(lab, capsys):
     assert main(["trials", idea, "--plan", *lab["common"], *lab["ideas"],
                  "--out-dir", str(lab["tmp"] / "ideas"), "--json"]) == EXIT_OK
     plan = json.loads(capsys.readouterr().out)["plan"]
-    assert plan["unrun"] == ["v2"] and plan["unplanned_runs"] == []
+    assert plan["unrun"] == ["v0", "v2"] and plan["unplanned_runs"] == []
 
 
 # --- phase 4 step 4: the plan's cluster budget and the lock ----------------------

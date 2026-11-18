@@ -15,7 +15,9 @@ template to fill in. Do not use JSON in a heredoc (the shell guard refuses any `
 pipes, `python -` or temp files, and never edit files in `research/` by hand.
 For a locked plan use `hermes pipeline amend-plan <idea> --file -` (TOML on stdin the same way).
 
-- **write_plan:** each variant changes one *structural* axis (entry, exit, regime_filter, instrument,
+- **write_plan:** the plan has exactly one `baseline` variant (the rule exactly as specified, nothing
+  changed; `hermes pipeline schema plan` shows it), run as `--variant` like the others — never run the
+  rule outside the plan. Every other variant changes one *structural* axis (entry, exit, regime_filter, instrument,
   timeframe, horizon) — a parameter nudge is not a variant. At most ≤ 3 declared parameters. A
   `decision_rule` for every variant, stated before it runs. Do not put most variants on one axis.
 - **write_strategy:** follow `hermes-strategy`; then `hermes ideas set <idea> --strategy <name>`.

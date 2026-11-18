@@ -287,7 +287,7 @@ def test_validate_measures_the_candidate_before_filling_the_recommendation(proj)
 
     assert order == ["analyze", "fill"]
     assert proj.analyzed and proj.analyzed[0][0] == idea
-    assert proj.analyzed[0][1] in {f"{idea}-v1", f"{idea}-v2"}      # a cluster representative
+    assert proj.analyzed[0][1] in {f"{idea}-v0", f"{idea}-v1", f"{idea}-v2"}      # a cluster representative
 
 
 def test_nothing_is_analysed_when_the_stored_analysis_already_covers_the_axes(proj):
@@ -299,9 +299,9 @@ def test_nothing_is_analysed_when_the_stored_analysis_already_covers_the_axes(pr
             for a in ("validation", "deflation", "null")]
     (d / "analysis.json").write_text(json.dumps({"run_key": key, "axes": axes}))
     # whichever cluster is the candidate, the other one is analysed; cover both
-    other = f"{idea}-v2"
-    (proj.ledger.path / other / "analysis.json").write_text(json.dumps(
-        {"run_key": other, "axes": axes}))
+    for other in (f"{idea}-v0", f"{idea}-v2"):
+        (proj.ledger.path / other / "analysis.json").write_text(json.dumps(
+            {"run_key": other, "axes": axes}))
 
     proj.driver.run(idea)
 

@@ -27,6 +27,9 @@ def good_spec(**kw) -> Spec:
 def good_plan(**kw) -> Plan:
     base = dict(
         variants=[
+            {"id": "v0", "axis": "baseline", "change": "none: the rule as specified",
+             "tests": "whether the rule works at all",
+             "decision_rule": "reference for the other variants"},
             {"id": "v1", "axis": "entry", "change": "break of the Tokyo range",
              "tests": "same mechanism, different range", "decision_rule": "keep if net Sharpe > 0"},
             {"id": "v2", "axis": "regime_filter", "change": "only when ATR is above median",
