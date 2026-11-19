@@ -112,7 +112,7 @@ class Project:
 
     def fill(self, idea, driver):
         return Validation(recommendation=self.recommendation, recommendation_reason="test",
-                          candidate_run=f"{idea}-v1", tier="credible")
+                          candidate_run=f"{idea}-v1", evidence="sufficient")
 
     def unlock(self, idea, run_key):
         self.unlocked.append(run_key)

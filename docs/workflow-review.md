@@ -69,7 +69,7 @@ After a verdict the Researcher writes `lessons.json`, and the driver turns its `
 
 `validation.json` for `17ea76f4` has `verdict: reject`, DSR 0.035 and null p 0.68, yet its `tier` field reads `deployable`.
 
-**Status.** Investigated. The field is the evidence grade from the `validation` axis (trade count, span, coverage, holdout carved), so the value is correct and only reads as a contradiction. Decided: replace it with `evidence: sufficient | insufficient` plus `evidence_reason`. See `docs/deterministic-checks-plan.md`.
+**Status.** Done (step 1). The field is the evidence grade from the `validation` axis (trade count, span, coverage, holdout carved), so the value is correct and only reads as a contradiction. Decided: replace it with `evidence: sufficient | insufficient` plus `evidence_reason`. See `docs/deterministic-checks-plan.md`.
 
 **Why it matters.** The word is the one the project says never to use before a forward test ("ready to forward test, never deployable"), and it sits beside a reject. Anyone skimming the file, or a later agent reading it, can take the wrong meaning from it.
 

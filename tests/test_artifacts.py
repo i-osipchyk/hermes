@@ -293,3 +293,24 @@ def test_resuming_from_park_is_not_re_judged(book):
     book._save(ideas)
     book.update(idea.id, status="parked")
     assert book.update(idea.id, status="testing").status == "testing"
+
+
+# --- validation.json: `tier` became `evidence` -----------------------------------
+
+
+@pytest.mark.parametrize("tier,evidence", [("deployable", "sufficient"), ("credible", "sufficient"),
+                                           ("exploratory", "insufficient"), ("", "insufficient")])
+def test_an_old_validation_file_with_a_tier_reads_as_evidence(store, tier, evidence):
+    path = store.root / "i1" / "validation.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"verdict": "reject", "tier": tier, "schema_version": 1}))
+
+    got = store.read("i1", "validation")
+
+    assert got.evidence == evidence and not hasattr(got, "tier")
+
+
+def test_a_new_validation_file_keeps_its_own_evidence(store):
+    store.write("i1", "validation", Validation(evidence="sufficient"), role="validator")
+    assert store.read("i1", "validation").evidence == "sufficient"
+

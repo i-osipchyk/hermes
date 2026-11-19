@@ -1233,7 +1233,7 @@ def _pipeline_validate(args: argparse.Namespace, book, store, ledger) -> int:
                         registry=TrialRegistry(ledger, book, reads), reads=reads)
     store.write_mechanical(idea.id, v)
     lines = [f"{idea.id}  recommendation: {v.recommendation}  ({v.recommendation_reason})",
-             f"  candidate {v.candidate_run or '—'}  tier {v.tier or '—'}  N_eff {v.n_eff}  "
+             f"  candidate {v.candidate_run or '—'}  evidence {v.evidence or '—'}  N_eff {v.n_eff}  "
              f"DSR {v.dsr}  null p {v.null_p}  holdout {v.holdout_state}"]
     lines += [f"  not measured: {m['axis']}  →  {m['command']}" for m in v.not_measured]
     _emit({"idea": idea.id, "validation": asdict(v)}, args.json, lines)

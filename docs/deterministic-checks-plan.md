@@ -34,7 +34,7 @@ coverage / no-holdout cap), so "insufficient" always says why. The three-level t
    `deployable` → `sufficient`, else `insufficient`). Sealed artifacts are not rewritten.
 3. `validation_fill.py`: read `sample_quality.tier` and `tier_reason`, write the two new fields. The
    gate check keeps using the raw tier against `PASSING_TIERS` (its failure message names the tier).
-4. `forward_digest.py`: the digest key `tier` becomes `evidence`; the text reads "evidence sufficient".
+4. `forward_digest.py`: the digest key `tier` becomes `evidence_grade` (`evidence` was already the digest's list of files); the text reads "evidence sufficient".
 5. Grep `tier` in `artifact_templates.py`, `roles/*.md`, `context.py`, `validate_validation`,
    `tests/` and `docs/` (the row in `phase-3-memory-and-state-plan.md`, `MANUAL.md`).
 6. Agent-facing edge: the field name and values in the `validation.json` template and role prompt.

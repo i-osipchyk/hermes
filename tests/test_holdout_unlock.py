@@ -389,7 +389,7 @@ def test_validate_measures_the_axes_itself_so_a_real_effect_is_recommended_for_u
     v = driver.store.read(idea, "validation")
     assert v.candidate_run == key and v.recommendation == "ready_for_unlock", (
         v.recommendation, v.recommendation_reason)
-    assert v.dsr is not None and v.null_p is not None and v.tier
+    assert v.dsr is not None and v.null_p is not None and v.evidence == "sufficient"
 
 
 def test_validate_does_not_recommend_unlock_for_a_random_signal(lab, capsys):

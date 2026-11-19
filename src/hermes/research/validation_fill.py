@@ -96,7 +96,8 @@ def fill_validation(idea_id: str, *, book: Any, store: Any, ledger: Any, registr
         a = axes.get(name, {})
         return a.get("data", {}) if a.get("ran") else {}
 
-    tier = data("validation").get("sample_quality", {}).get("tier", "")
+    quality = data("validation").get("sample_quality", {})
+    tier = quality.get("tier", "")
     dsr, null_p = data("deflation").get("dsr"), data("null").get("p_value")
     holdout = _holdout_state(store, idea.id)
 
@@ -104,7 +105,10 @@ def fill_validation(idea_id: str, *, book: Any, store: Any, ledger: Any, registr
                            (plan.budget.get("max_clusters", 5) if plan else 5), idea.id,
                            best_key, holdout)
     return Validation(
-        recommendation=rec_, recommendation_reason=why, candidate_run=best_key, tier=tier,
+        recommendation=rec_, recommendation_reason=why, candidate_run=best_key,
+        evidence="sufficient" if tier in PASSING_TIERS else "insufficient",
+        evidence_reason=("" if tier in PASSING_TIERS else quality.get("tier_reason")
+                         or "the validation axis was not measured"),
         n_eff=float(eff.n_eff), dsr=dsr, null_p=null_p, holdout_state=holdout, axes=pointers,
         not_measured=not_measured, read_not_declared=list(audit["read_not_declared"]),
         plan_check=_plan_check(idea.id, plan, ledger, registry))

@@ -24,7 +24,7 @@ def store(tmp_path):
 
 def _filled(store, recommendation="continue"):
     store.write_mechanical("i1", Validation(recommendation=recommendation,
-                                            recommendation_reason="gate", tier="exploratory",
+                                            recommendation_reason="gate", evidence="insufficient",
                                             candidate_run="k1"), role="validator")
 
 
@@ -58,9 +58,9 @@ def test_a_more_cautious_verdict_needs_a_reason(store):
 def test_the_agent_cannot_rewrite_the_computed_fields(store):
     _filled(store, "continue")
     done = store.write("i1", "validation", Validation(
-        verdict="continue", rationale="r", recommendation="ready_for_unlock", tier="deployable",
+        verdict="continue", rationale="r", recommendation="ready_for_unlock", evidence="sufficient",
         candidate_run="other"), role="validator")
-    assert (done.recommendation, done.tier, done.candidate_run) == ("continue", "exploratory", "k1")
+    assert (done.recommendation, done.evidence, done.candidate_run) == ("continue", "insufficient", "k1")
 
 
 def test_only_the_validator_fills_validation(store):

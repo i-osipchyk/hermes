@@ -30,12 +30,13 @@ class Env:
     def run(self, key, variant, seed):
         save_run(self.ledger, key, self.idea, variant, seed)
 
-    def analysis(self, key, *, tier="credible", dsr=0.95, null_p=0.01, ran=("validation",
-                                                                            "deflation", "null")):
+    def analysis(self, key, *, tier="credible", dsr=0.95, null_p=0.01, tier_reason="",
+                 ran=("validation", "deflation", "null")):
         axes = []
         if "validation" in ran:
             axes.append({"axis": "validation", "ran": True, "note": "n",
-                         "data": {"sample_quality": {"tier": tier}}, "error": None})
+                         "data": {"sample_quality": {"tier": tier, "tier_reason": tier_reason}},
+                         "error": None})
         if "deflation" in ran:
             axes.append({"axis": "deflation", "ran": True, "note": "n", "data": {"dsr": dsr},
                          "error": None})
@@ -62,7 +63,7 @@ def test_a_real_looking_idea_is_recommended_for_unlock(env):
     env.analysis("k1")
     v = env.fill()
     assert v.recommendation == "ready_for_unlock" and v.candidate_run in ("k1", "k2")
-    assert (v.tier, v.dsr, v.null_p) == ("credible", 0.95, 0.01)
+    assert (v.evidence, v.dsr, v.null_p) == ("sufficient", 0.95, 0.01)
     assert v.n_eff == 2 and v.holdout_state == "locked"
 
 
@@ -172,3 +173,32 @@ def test_unmeasured_required_lists_only_what_a_stored_analysis_lacks(env):
     assert unmeasured_required(env.ledger, "k1") == ["deflation", "null"]
     env.analysis("k1")
     assert unmeasured_required(env.ledger, "k1") == []
+
+
+@pytest.mark.parametrize("tier", ["credible", "deployable"])
+def test_a_passing_tier_is_sufficient_evidence(env, tier):
+    env.run("k1", "v1", 1)
+    env.analysis("k1", tier=tier)
+    assert env.fill().evidence == "sufficient"
+
+
+def test_an_exploratory_tier_is_insufficient_and_says_why(env):
+    env.run("k1", "v1", 1)
+    env.analysis("k1", tier="exploratory", tier_reason="only 12 trades (need 30)")
+    v = env.fill()
+    assert v.evidence == "insufficient"
+    assert v.evidence_reason == "only 12 trades (need 30)"
+
+
+def test_no_validation_axis_is_insufficient_evidence(env):
+    env.run("k1", "v1", 1)
+    env.analysis("k1", ran=("deflation", "null"))
+    v = env.fill()
+    assert v.evidence == "insufficient"
+    assert "not measured" in v.evidence_reason
+
+
+def test_the_gate_still_names_the_raw_tier_when_it_fails(env):
+    env.run("k1", "v1", 1)
+    env.analysis("k1", tier="exploratory")
+    assert "tier 'exploratory'" in env.fill().recommendation_reason

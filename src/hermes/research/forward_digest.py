@@ -1,7 +1,7 @@
 """The forward-test digest: everything the owner needs to decide on a validated idea, computed.
 
 Step 8 of the pipeline is the owner's, and a decision needs more than a status: the numbers
-that earned it (tier, deflated Sharpe, holdout), the Researcher's reading, and whether it is a
+that earned it (evidence, deflated Sharpe, holdout), the Researcher's reading, and whether it is a
 *new bet* or the same one already in the book (ADR-0011 step 4, ``hermes correlate``). Hermes
 computes it; the recommendation is a rule, not an opinion, and "forward test" stays a
 suggestion — Hermes has no live venue.
@@ -83,7 +83,7 @@ def build_forward_digest(idea_id: str, *, book: Any, store: Any, ledger: Any) ->
     else:
         earned = (f"passed the holdout (PSR {_fmt(hold.get('psr'))}, need "
                   f"{_fmt(hold.get('required_psr'))}; {prior} earlier look(s) at this instrument), "
-                  f"tier {(v.tier if v else '') or 'n/a'}, DSR {_fmt(v.dsr if v else None)}")
+                  f"evidence {(v.evidence if v else '') or 'n/a'}, DSR {_fmt(v.dsr if v else None)}")
         if portfolio["redundant_with"]:
             names = ", ".join(portfolio["redundant_with"])
             rec = (f"review: {earned}; but it is redundant with {names} (correlation at or above "
@@ -102,7 +102,7 @@ def build_forward_digest(idea_id: str, *, book: Any, store: Any, ledger: Any) ->
     return {
         "idea": idea.id, "title": idea.title, "strategy": idea.strategy, "verdict": idea.verdict,
         "validation_basis": idea.validation_basis,
-        "candidate_run": v.candidate_run if v else "", "tier": v.tier if v else "",
+        "candidate_run": v.candidate_run if v else "", "evidence_grade": v.evidence if v else "",
         "n_eff": v.n_eff if v else None, "dsr": v.dsr if v else None,
         "null_p": v.null_p if v else None,
         "in_sample_sharpe": h.get("in_sample_sharpe"), "holdout": hold,
@@ -116,5 +116,5 @@ def forward_question(digest: dict) -> str:
     h = digest["holdout"]
     return (f"Suggest '{digest['title']}' for a forward test (in a separate repo; Hermes cannot "
             f"forward test)? Holdout PSR {_fmt(h.get('psr'))} over {h.get('n_trades', 'n/a')} "
-            f"trades, tier {digest['tier'] or 'n/a'}, DSR {_fmt(digest['dsr'])}, "
+            f"trades, evidence {digest['evidence_grade'] or 'n/a'}, DSR {_fmt(digest['dsr'])}, "
             f"N_eff {_fmt(digest['n_eff'], 1)}.")

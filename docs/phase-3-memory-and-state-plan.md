@@ -142,7 +142,7 @@ atomic write (temp file then rename), strict JSON.
 | `plan.json` | Quant drafts, Validator reviews | variants `{id, axis, change, tests, decision_rule}`, budget `{max_clusters, max_extensions: 3}`, `review {approved, objections, reviewer}`, `locked_hash` set on approval |
 | `trials.json` | CLI (`hermes trials`) | existing |
 | `holdout.json` | CLI (`holdout unlock`) | existing |
-| `validation.json` | **Validator only** | per-axis pointers into `analysis.json`, tier, `N_eff`, DSR, null p, holdout state, verdict (`reject`/`continue`/`ready_for_unlock`/`validated`), objections, **axes not measured with the command that would measure them** |
+| `validation.json` | **Validator only** | per-axis pointers into `analysis.json`, `evidence` (`sufficient`/`insufficient`, with `evidence_reason`), `N_eff`, DSR, null p, holdout state, verdict (`reject`/`continue`/`ready_for_unlock`/`validated`), objections, **axes not measured with the command that would measure them** |
 | `lessons.json` | Researcher (reflection) | what was tested (cluster ids, run keys), outcome, `failure`, what would change my mind, `next_hypotheses [{title, hypothesis, informed_by}]`, infra gaps, surprises |
 | `reads.jsonl` | CLI | the reads log (step 5) |
 

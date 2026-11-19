@@ -115,7 +115,8 @@ class Validation:
     rationale: str = ""                  # the Validator's reading (judgement)
     override_reason: str = ""            # why the verdict is more cautious than the recommendation
     failure: dict | None = None          # {kind, assumption, detail}; required for ``reject``
-    tier: str = ""
+    evidence: str = ""       # sufficient | insufficient — how much evidence there is, NOT how good
+    evidence_reason: str = ""            # why it is insufficient (trades, span, coverage, holdout)
     n_eff: float | None = None
     dsr: float | None = None
     null_p: float | None = None
@@ -166,6 +167,10 @@ _WRITERS: dict[str, tuple[str, ...]] = {
 
 def _load_as(cls: type, d: dict) -> Any:
     known = {f.name for f in fields(cls)}
+    if cls is Validation and "evidence" not in d and "tier" in d:
+        # files sealed before ``tier`` became ``evidence``: same classes as unlock.PASSING_TIERS
+        d = {**d, "evidence": "sufficient" if d["tier"] in ("credible", "deployable")
+             else "insufficient"}
     return cls(**{k: v for k, v in decode_nonfinite(d).items() if k in known})
 
 
@@ -262,8 +267,9 @@ class ArtifactStore:
         old = self.read(idea_id, "validation")
         if old is None or not old.recommendation:
             return new
-        keep = ("recommendation", "recommendation_reason", "candidate_run", "tier", "n_eff",
-                "dsr", "null_p", "holdout_state", "axes", "not_measured", "read_not_declared", "plan_check")
+        keep = ("recommendation", "recommendation_reason", "candidate_run", "evidence",
+                "evidence_reason", "n_eff", "dsr", "null_p", "holdout_state", "axes", "not_measured",
+                "read_not_declared", "plan_check")
         for k in keep:
             setattr(new, k, getattr(old, k))
         if new.verdict and VERDICT_ORDER[new.verdict] > VERDICT_ORDER[old.recommendation]:

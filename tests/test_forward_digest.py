@@ -23,7 +23,7 @@ def _validated(proj, *, key="k1", seed=1, basis="holdout", looks=0, psr=0.91, pa
     save_run(proj.ledger, key, idea, "v1", seed)
     proj.store.write(idea, "validation", Validation(
         verdict="ready_for_unlock", recommendation="ready_for_unlock", rationale="gate passes",
-        candidate_run=key, tier="credible", n_eff=3.0, dsr=0.94, null_p=0.01,
+        candidate_run=key, evidence="sufficient", n_eff=3.0, dsr=0.94, null_p=0.01,
         holdout_state="unlocked:passed", override_reason=""))
     holdout = {"state": "done", "passed": passed, "run_key": key, "in_sample_sharpe": 1.1,
                "window": {"start": "2024-01-01", "end": "2024-11-01"},
@@ -49,7 +49,7 @@ def test_the_digest_carries_the_numbers_the_owner_decides_on(proj):
 
     d = _digest(proj, idea)
 
-    assert d["tier"] == "credible" and d["n_eff"] == 3.0 and d["dsr"] == 0.94
+    assert d["evidence_grade"] == "sufficient" and d["n_eff"] == 3.0 and d["dsr"] == 0.94
     assert d["holdout"]["psr"] == 0.91 and d["holdout"]["required_psr"] == 0.8
     assert d["holdout"]["n_trades"] == 31 and d["holdout"]["prior_looks"] == 0
     assert d["in_sample_sharpe"] == 1.1 and d["holdout"]["sharpe"] == 0.9
@@ -114,7 +114,7 @@ def test_the_driver_parks_a_forward_test_approval_instead_of_telling_the_owner_t
     assert summary.stopped == "parked" and summary.approval
     a = proj.approvals.get(summary.approval)
     assert a.kind == "forward_test" and a.idea == idea and a.status == "pending"
-    assert a.digest and a.digest["tier"] and a.recommendation
+    assert a.digest and a.digest["evidence_grade"] and a.recommendation
     assert proj.book.get(idea).status == "awaiting_approval"
     assert proj.book.get(idea).resume_status == "validated"
 

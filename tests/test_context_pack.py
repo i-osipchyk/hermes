@@ -46,7 +46,7 @@ def lab(tmp_path):
         _save(ledger, key, _returns(n + 1), _trades([n + 1, n + 20]), idea=idea.id, minute=n)
         if variant:
             ledger.attribute(key, idea.id, "trial", variant)
-    store.write(idea.id, "validation", Validation(verdict="continue", tier="exploratory"),
+    store.write(idea.id, "validation", Validation(verdict="continue", evidence="insufficient"),
                 role="validator")
     approvals = ApprovalBook(tmp_path / "approvals.json", book)
     return dict(book=book, store=store, ledger=ledger, reads=reads, thesis_path=thesis,
@@ -62,8 +62,8 @@ def _build(lab, idea=None):
 
 def test_the_pack_has_every_section_the_iteration_needs(lab):
     ctx = _build(lab)
-    assert list(ctx) == ["idea", "spec", "data", "plan", "code_review", "code_state", "trials", "validation",
-                         "holdout", "lessons", "approvals", "thesis"]
+    assert list(ctx) == ["idea", "spec", "data", "plan", "code_review", "code_state",
+                         "trials", "validation", "holdout", "lessons", "approvals", "thesis"]
     assert ctx["idea"]["title"] == "child idea" and ctx["idea"]["parent"] == lab["parent"].id
     assert ctx["spec"]["falsifier"]
     assert ctx["validation"]["verdict"] == "continue"
