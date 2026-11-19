@@ -17,7 +17,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
+import shutil
 import subprocess
+import tempfile
 import threading
 import uuid
 from collections.abc import Callable
@@ -27,6 +30,7 @@ from typing import Any, Protocol
 
 ROLES_DIR = Path(__file__).parent / "roles"
 ROLE_NAMES = ("researcher", "quant", "validator", "developer", "mechanical")
+INBOX_ROLES = ("researcher", "quant", "validator")   # hand artifacts over through the inbox
 # Which role performs which step (the driver's own transitions are not here).
 STEP_ROLE = {
     "write_spec": "researcher", "add_source": "researcher", "reflect": "researcher",
@@ -169,8 +173,34 @@ class ClaudeCodeRunner:
     roles_dir: Path = ROLES_DIR
     timeout_s: float = 0.0               # 0 → HERMES_ROLE_TIMEOUT (default 1800)
     runner: Any = None                   # subprocess.run stand-in, for tests
+    # where the hooks find the artifacts (the driver's own paths, set by ``hermes pipeline run``)
+    ideas_dir: Path = Path("research/ideas")
+    ideas_file: Path = Path("research/ideas.json")
+    runs_dir: Path | None = None
+    strategies_dir: Path = Path("strategies")
 
-    def command(self, rd: RoleDef, prompt: str, session_id: str) -> list[str]:
+    def hook_settings(self, role: str) -> dict | None:
+        """The ``--settings`` document for a role that hands artifacts over through the inbox:
+        a PreToolUse path gate and a PostToolUse check-and-commit, both ``hermes pipeline hook``.
+        Per role and per session, so the repo's own ``.claude/settings.json`` is untouched."""
+        if role not in INBOX_ROLES:
+            return None
+        tail = ["--ideas-dir", str(self.ideas_dir), "--ideas-file", str(self.ideas_file),
+                "--dir", str(self.strategies_dir)]
+        if self.runs_dir:
+            tail += ["--runs-dir", str(self.runs_dir)]
+
+        def entry(phase: str) -> list[dict]:
+            argv = [str(Path(self.repo) / ".venv" / "bin" / "hermes"), "pipeline", "hook", phase,
+                    *tail]
+            cmd = " ".join(shlex.quote(a) for a in argv)
+            return [{"matcher": "Write|Edit|MultiEdit",
+                     "hooks": [{"type": "command", "command": cmd}]}]
+
+        return {"hooks": {"PreToolUse": entry("pre"), "PostToolUse": entry("post")}}
+
+    def command(self, rd: RoleDef, prompt: str, session_id: str,
+                settings: Path | None = None) -> list[str]:
         cmd = ["claude", "-p", prompt, "--model", rd.model, "--output-format", "stream-json",
                "--verbose", "--permission-mode", "acceptEdits", "--session-id", session_id,
                "--append-system-prompt", rd.prompt]
@@ -178,6 +208,8 @@ class ClaudeCodeRunner:
             cmd += ["--allowedTools", *rd.tools_allow]
         if rd.tools_deny:
             cmd += ["--disallowedTools", *rd.tools_deny]
+        if settings is not None:
+            cmd += ["--settings", str(settings)]
         return cmd
 
     def api_credentials(self) -> list[str]:
@@ -193,8 +225,9 @@ class ClaudeCodeRunner:
                  "subscription, so it is removed for them (HERMES_ROLE_ALLOW_API=1 to bill the "
                  "API instead)"] if found else [])
 
-    def env(self, role: str, idea: str) -> dict[str, str]:
-        env = {**os.environ, "HERMES_ROLE": role, "HERMES_IDEA": idea, "HERMES_RESEARCH": "1"}
+    def env(self, role: str, idea: str, step: str = "") -> dict[str, str]:
+        env = {**os.environ, "HERMES_ROLE": role, "HERMES_IDEA": idea, "HERMES_RESEARCH": "1",
+               "HERMES_STEP": step}
         for k in self.api_credentials():
             env.pop(k, None)
         venv_bin = Path(self.repo) / ".venv" / "bin"
@@ -250,7 +283,22 @@ class ClaudeCodeRunner:
         rd = load_role(role, self.roles_dir)
         sid = str(uuid.uuid4())
         timeout = self.timeout_s or float(os.environ.get("HERMES_ROLE_TIMEOUT") or 1800)
-        cmd, where, env = self.command(rd, prompt, sid), str(cwd or self.repo), self.env(role, idea)
+        where, env = str(cwd or self.repo), self.env(role, idea, step)
+        hooks = self.hook_settings(role)
+        tmp = Path(tempfile.mkdtemp(prefix="hermes-hooks-")) if hooks else None
+        settings = None
+        if tmp is not None:
+            settings = tmp / f"{role}.settings.json"
+            settings.write_text(json.dumps(hooks))
+        cmd = self.command(rd, prompt, sid, settings)
+        try:
+            return self._launch(cmd, rd, sid, where, env, timeout, on_event)
+        finally:
+            if tmp is not None:
+                shutil.rmtree(tmp, ignore_errors=True)
+
+    def _launch(self, cmd: list[str], rd: RoleDef, sid: str, where: str, env: dict[str, str],
+                timeout: float, on_event: Callable[[dict], None] | None) -> RunResult:
         try:
             if self.runner is not None:         # a stand-in for subprocess.run (tests)
                 done = self.runner(cmd, cwd=where, env=env, capture_output=True, text=True,

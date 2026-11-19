@@ -1159,42 +1159,64 @@ def _make_runner():
     return ClaudeCodeRunner(repo=Path.cwd())
 
 
-def _plain(obj: Any) -> Any:
-    """TOML's date and time values as strings, so the artifact stays strict JSON."""
-    import datetime as dt
-    if isinstance(obj, dict):
-        return {k: _plain(v) for k, v in obj.items()}
-    if isinstance(obj, list):
-        return [_plain(v) for v in obj]
-    if isinstance(obj, dt.datetime | dt.date | dt.time):
-        return obj.isoformat()
-    return obj
+def _aim_hooks(runner, cfg):
+    """A real runner's hooks must read and write the artifacts this run uses; a scripted one
+    (tests) has no hooks."""
+    from .research.roles import ClaudeCodeRunner
+
+    if isinstance(runner, ClaudeCodeRunner):
+        runner.ideas_file, runner.ideas_dir = cfg.ideas_file, cfg.ideas_dir
+        runner.runs_dir, runner.strategies_dir = cfg.runs_dir, cfg.strategies_dir
+    return runner
 
 
 def _read_json_arg(path: str) -> Any:
-    """An artifact from a file, or ``-`` for stdin: JSON, or TOML (see ``artifact_templates``).
-
-    The roles that write artifacts have no file tools, only ``hermes``, so a heredoc on stdin is
-    how they hand one over — and Claude Code's shell guard refuses a heredoc holding a JSON
-    object, so TOML is the format they actually use. JSON is tried first (a TOML document is
-    never valid JSON); a ``.toml`` file is TOML."""
-    import tomllib
-
+    """An artifact from a JSON file, or ``-`` for stdin. (The agents no longer come this way:
+    they ``Write`` into their inbox. This is the owner's route, and the tests'.)"""
     text = sys.stdin.read() if path == "-" else Path(path).read_text()
     if not text.strip():
-        raise SystemExit("hermes: nothing on stdin; pipe the artifact in (`hermes pipeline "
-                         "schema <artifact>` shows the TOML to write)" if path == "-"
+        raise SystemExit("hermes: nothing on stdin; pipe the artifact in as JSON (`hermes "
+                         "pipeline schema <artifact>` shows an example)" if path == "-"
                          else f"hermes: {path} is empty")
-    if not path.endswith(".toml"):
-        try:
-            return json.loads(text)
-        except json.JSONDecodeError:
-            pass
     try:
-        return _plain(tomllib.loads(text))
-    except tomllib.TOMLDecodeError as e:
-        raise SystemExit(f"hermes: the artifact is neither JSON nor TOML ({e}); "
+        return json.loads(text)
+    except json.JSONDecodeError as e:
+        raise SystemExit(f"hermes: the artifact is not valid JSON ({e}); "
                          "`hermes pipeline schema <artifact>` shows the expected shape") from e
+
+
+EXIT_BLOCK = 2     # a hook's "refuse, and tell the agent why"
+
+
+def _pipeline_hook(args: argparse.Namespace) -> int:
+    """``hermes pipeline hook pre|post``: the payload on stdin, the role, idea and step in the
+    environment (the runner sets them). Exit 0 lets the call through, 2 stops it and the reason
+    on stderr goes back to the agent."""
+    from .research import inbox
+
+    payload = json.loads(sys.stdin.read() or "{}")
+    role, idea = os.environ.get("HERMES_ROLE", ""), os.environ.get("HERMES_IDEA", "")
+    step = os.environ.get("HERMES_STEP", "")
+    path = Path(payload.get("tool_input", {}).get("file_path", ""))
+    if not path.is_absolute():
+        path = Path(payload.get("cwd") or Path.cwd()) / path
+    repo = Path(payload.get("cwd") or Path.cwd())
+    if args.phase == "pre":
+        why = inbox.check_path(role, step, idea, path, ideas_dir=Path(args.ideas_dir).resolve(),
+                               strategies_dir=repo / args.dir)
+        if why:
+            print(f"hermes: {why}", file=sys.stderr)
+            return EXIT_BLOCK
+        return EXIT_OK
+    if inbox.is_inbox_file(path, idea, Path(args.ideas_dir)):
+        book, store, ledger, _ = _pipeline_parts(args)
+        problems = inbox.commit(role, step, book.get(idea).id, path, ctx=inbox.Context(
+            store, book, ledger, repo / args.dir))
+        if problems:
+            print("hermes: not accepted:\n" + "\n".join(f"  - {p}" for p in problems),
+                  file=sys.stderr)
+            return EXIT_BLOCK
+    return EXIT_OK
 
 
 def _pipeline_run(args: argparse.Namespace, action: str) -> int:
@@ -1209,7 +1231,7 @@ def _pipeline_run(args: argparse.Namespace, action: str) -> int:
         probe=not getattr(args, "no_probe", False))
     from .research.progress import Progress
     progress = Progress(cfg.ideas_dir, stream=None if args.quiet else sys.stderr)
-    driver = Driver(cfg, _make_runner(), devflow=_devflow(args), progress=progress)
+    driver = Driver(cfg, _aim_hooks(_make_runner(), cfg), devflow=_devflow(args), progress=progress)
     summary = driver.run(args.idea, until=getattr(args, "until", None),
                          dry_run=getattr(args, "dry_run", False))
     lines = [f"{s['step']:<18} {s['role']:<10} {s['outcome']}" + (
@@ -1287,6 +1309,8 @@ def cmd_pipeline(args: argparse.Namespace) -> int:
     from .research.reads import ReadsLog
     from .research.trials import TrialRegistry
 
+    if args.pipeline_action == "hook":
+        return _pipeline_hook(args)
     book, store, ledger, approvals = _pipeline_parts(args)
     action = args.pipeline_action
     try:
@@ -1753,8 +1777,9 @@ def build_parser() -> argparse.ArgumentParser:
         ("review-code", "the Validator's reading of a strategy file against the spec"),
         ("submit-code", "queue a strategy file for the Validator's review (a new variant's)"),
         ("log", "the narrated log of what the pipeline did for an idea (pipeline.log)"),
-        ("schema", "the TOML template of an artifact (spec|plan|validation|lessons)"),
+        ("schema", "a JSON example of an artifact an agent writes"),
         ("data-check", "can the data the spec names be had? prints; the driver records it"),
+        ("hook", "Claude Code hook for an agent session: pre = path gate, post = check and commit"),
         ("extension", "the Developer's record of what its branch adds"),
         ("estimate-advisor", "the cost of an advisor variant, computed (and optionally parked)"),
     ]:
@@ -1765,6 +1790,8 @@ def build_parser() -> argparse.ArgumentParser:
             q.add_argument("idea", help="idea id or unique prefix")
         if name == "submit-code":
             q.add_argument("--strategy", required=True, help="the strategy name (the file stem)")
+        if name == "hook":
+            q.add_argument("phase", choices=["pre", "post"])
         if name == "log":
             q.add_argument("-n", "--lines", type=int, default=40, help="how many lines (default 40)")
         if name == "review-code":
@@ -1774,7 +1801,8 @@ def build_parser() -> argparse.ArgumentParser:
                            help="an objection (repeatable); the Quant fixes, then it is re-read")
             q.add_argument("--reviewer", default="validator")
         if name == "schema":
-            q.add_argument("artifact", choices=["spec", "plan", "validation", "lessons"])
+            q.add_argument("artifact", choices=["spec", "plan", "validation", "lessons",
+                                                "plan_review", "code_review"])
         if name == "data-check":
             q.add_argument("--probe", action="store_true",
                            help="fetch a week of bars from each reachable source to confirm")
@@ -1790,7 +1818,7 @@ def build_parser() -> argparse.ArgumentParser:
                            help="show what would happen; run no role, change nothing")
         if name == "amend-plan":
             q.add_argument("--file", required=True,
-                           help="a JSON or TOML file with the new plan, or - for stdin")
+                           help="a JSON file with the new plan, or - for stdin")
         if name == "extension":
             q.add_argument("--adds", required=True, help="what the branch adds")
             q.add_argument("--tests", type=int, default=0, help="tests added")
@@ -1822,7 +1850,7 @@ def build_parser() -> argparse.ArgumentParser:
         if name == "write":
             q.add_argument("artifact", choices=["spec", "plan", "validation", "lessons"])
             q.add_argument("--file", required=True,
-                           help="a JSON or TOML file with the artifact, or - for stdin")
+                           help="a JSON file with the artifact, or - for stdin")
         if name == "approve-plan":
             q.add_argument("--reviewer", required=True)
         q.add_argument("--ideas-file", default="research/ideas.json")

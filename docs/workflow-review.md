@@ -134,7 +134,7 @@ The Researcher and Validator have no `Write` tool, and the Quant's is limited to
 - **Different checks per agent.** The role decides which artifacts are allowed and which validators run: the Researcher gets `spec` and `lessons`, the Quant `plan` (and amendments), the Validator `validation`. Anything else is refused.
 - **Keep the driver's check.** `_verify` stays as the final authority, because a hook is a convenience layer and an agent can still end a session without writing.
 
-**Status.** Not built, and not tested. These need one real `claude -p` session each before relying on them: that `Write` to an allowed path works under a role's tool list, that a `PostToolUse` exit code 2 reaches the agent in print mode, that the hook sees `HERMES_ROLE` in its environment, and how hook settings combine with the lean `--setting-sources project` flag from item 8 (a per-role `--settings` file may be cleaner).
+**Status.** Built (step 3). Passed live: `Write` to an allowed path under a role's tool list, a `PostToolUse` exit 2 reaching the agent in print mode, the hook seeing `HERMES_ROLE`, `HERMES_IDEA` and `HERMES_STEP`, a `PreToolUse` exit 2 blocking under `acceptEdits`, `--settings` hooks running in `claude -p`, and `Edit` re-triggering the hook. Still open, for item 8: how the per-role `--settings` file combines with the lean `--setting-sources project` flag.
 
 **Expected gain.** No TOML or heredoc failures, and a bad artifact is corrected inside the session that wrote it instead of costing a new one.
 
@@ -142,7 +142,7 @@ The Researcher and Validator have no `Write` tool, and the Quant's is limited to
 
 The plan is in `docs/agent-changes-plan.md` (item 10): the hook script and its offline tests first,
 then five live checks, then the runner, role files and TOML removal. Decided: the hook checks the path (name and extension) and the shape of the file,
-and the driver's `_verify` stays. Nothing is built yet.
+and the driver's `_verify` stays. Built (step 3), live checks and one real Researcher and Validator step included; see `docs/agent-changes-plan.md` §10f.
 
 **Open risk found while planning.** The runner uses `--permission-mode acceptEdits`, which auto-approves
 file edits inside the working directory. The Quant's `Write(strategies/**)` allow rule may therefore

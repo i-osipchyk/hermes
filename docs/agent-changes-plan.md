@@ -96,6 +96,24 @@ One `claude -p` session each, run by hand:
 5. `Edit` on an inbox file triggers the PostToolUse hook again.
 
 ### 10f. Order inside the item
+**Status (2026-11-19): done.** All four stages are built and tested. Stage 1: `research/inbox.py`
+and `hermes pipeline hook pre|post` (`tests/test_inbox_hooks.py`; spec, lessons, plan, amendment,
+`plan_review`, `code_review`, validation; `spec_review` and `lessons_review` come with items 1 and 4).
+Stage 2, live (`claude` 2.1.328, `--model haiku`): (1) a PostToolUse exit 2 reaches the agent in
+print mode and it fixes the file in the same session; (2) `HERMES_ROLE`, `HERMES_IDEA` and
+`HERMES_STEP` reach the hook; (3) a PreToolUse exit 2 blocks a `Write` under `acceptEdits`;
+(4) hooks from `--settings` run in `claude -p` and `tool_input.file_path` is absolute; (5) `Edit` on
+the file triggers the hook again. Stage 3: `ClaudeCodeRunner` writes a per-role settings file
+(researcher, quant, validator) and sets `HERMES_STEP`; the driver empties the inbox before each
+role step and the prompt names the file; the role files allow `Write`/`Edit` and deny the CLI
+commit routes; TOML is gone (`schema` prints a JSON example, `pipeline write` takes JSON only).
+Stage 4, one real step each in a sandbox: Researcher `write_spec` (opus): first draft refused by
+the hook for unnamed numbers, fixed with four `Edit`s, committed, 58 s, 321k tokens; Validator
+`review_plan` (opus): 3 turns, 25 s, 102k tokens, objections committed to the plan and to
+`plan_review.json`. With no `HERMES_ROLE` the gate refuses (fail closed). Noted, not fixed: an agent
+may `Edit` a file after the hook committed and removed it; it gets "File does not exist", which is
+harmless.
+
 1. `inbox.py` and the hook script, with offline tests on fake payloads (no agent): gate allows and
    denies per role and step; a valid file is committed and removed; an invalid file returns exit 2
    and the problems; a file for the wrong step is refused; a locked plan reports `PlanLocked`.

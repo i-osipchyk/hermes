@@ -1,12 +1,10 @@
-"""How a role hands an artifact over. It has no file tool, only `hermes`, so it pipes text on stdin as
-a heredoc — and Claude Code's shell guard refuses a heredoc holding a JSON object. So the artifact
-is TOML (stdlib, no braces), JSON still works, and `hermes pipeline schema` prints the template
-so the agent need not read the source to learn the fields. (A first live run burned three
-sessions on exactly this.)"""
+"""How an artifact reaches Hermes by hand: JSON, from a file or stdin (``hermes pipeline write``,
+for the owner and tests). The agents no longer use this route: they ``Write`` JSON into the inbox
+(``tests/test_inbox_hooks.py``), so TOML, which existed to get past the shell guard's refusal of
+a JSON heredoc, is gone. ``hermes pipeline schema`` prints a JSON example."""
 
 import io
 import json
-import tomllib
 from dataclasses import asdict
 
 import pytest
@@ -38,80 +36,20 @@ def _write(lab, monkeypatch, artifact, text, extra=()):
     return main(["pipeline", "write", idea, artifact, "--file", "-", *common, *extra])
 
 
-_SPEC_TOML = '''
-claim = "On US500 the sign of the 10:00 return predicts the last half hour"
-mechanism = "dealer hedging concentrates into the close"
-instruments = ["US500", "NAS100"]
-timeframes = ["5m"]
-entry = "buy at 15:30 ET when the 10:00 return is positive"
-exit = "sell at 16:00 ET"
-sizing = "risk 1 percent of equity per trade"
-lookahead = "the 10:00 price is final before the 15:30 decision"
-expected_sign = "long"
-expected_size = "gross edge above the spread"
-falsifier = "no excess return after the 0.4 point spread"
-
-[[invented_numbers]]
-name = "entry time"
-value = "15:30"
-why = "30 minutes before the close"
-
-[[invented_numbers]]
-name = "exit time"
-value = "16:00"
-why = "the close"
-
-[[invented_numbers]]
-name = "signal time"
-value = "10:00"
-why = "after the first half hour"
-
-[[invented_numbers]]
-name = "risk"
-value = 1
-why = "house risk"
-
-[[invented_numbers]]
-name = "spread"
-value = 0.4
-why = "typical CFD spread in points"
-'''
-
-
-def test_toml_on_stdin_writes_a_valid_spec_with_no_braces_in_the_command(lab, monkeypatch):
-    assert "{" not in _SPEC_TOML          # the point: nothing the shell guard objects to
-    assert _write(lab, monkeypatch, "spec", _SPEC_TOML) == EXIT_OK
-    spec = lab[2].read(lab[0], "spec")
-    assert spec.instruments == ["US500", "NAS100"] and spec.invented_numbers[0]["value"] == "15:30"
-    assert validate_spec(spec) == []
-
-
-def test_json_on_stdin_still_works(lab, monkeypatch):
+def test_json_on_stdin_writes_the_artifact(lab, monkeypatch):
     assert _write(lab, monkeypatch, "spec", json.dumps(asdict(good_spec()))) == EXIT_OK
     assert lab[2].read(lab[0], "spec").claim == good_spec().claim
 
 
-def test_a_toml_document_that_starts_with_a_table_is_not_mistaken_for_json(lab, monkeypatch):
-    text = '[budget]\nmax_clusters = 3\n\n[[variants]]\nid = "v1"\naxis = "entry"\nchange = "c"\n' \
-           'tests = "t"\ndecision_rule = "r"\n'
-    assert _write(lab, monkeypatch, "plan", text) == EXIT_OK
-    plan = lab[2].read(lab[0], "plan")
-    assert plan.budget["max_clusters"] == 3 and plan.variants[0]["id"] == "v1"
-
-
-def test_unquoted_toml_dates_and_times_become_strings_so_the_artifact_stays_strict_json(
-        lab, monkeypatch):
-    text = 'outcome = "x"\nwould_change_my_mind = "y"\nsurprises = []\n[tested]\nat = 2024-01-02\n'
-    assert _write(lab, monkeypatch, "lessons", text) == EXIT_OK
-    path = lab[2].path(lab[0], "lessons")
-    assert json.loads(path.read_text(), parse_constant=lambda c: pytest.fail(c))["tested"][
-        "at"] == "2024-01-02"
-
-
-def test_text_that_is_neither_is_refused_with_a_pointer_to_the_schema(lab, monkeypatch, capsys):
-    assert _write(lab, monkeypatch, "spec", "this is = = not valid") == EXIT_ERR
+def test_toml_is_no_longer_accepted_and_the_error_says_so(lab, monkeypatch, capsys):
+    assert _write(lab, monkeypatch, "spec", 'claim = "x"\ninstruments = ["US500"]\n') == EXIT_ERR
     err = capsys.readouterr().err
-    assert "neither JSON nor TOML" in err and "pipeline schema" in err
+    assert "not valid JSON" in err and "pipeline schema" in err
+
+
+def test_text_that_is_not_json_is_refused_with_a_pointer_to_the_schema(lab, monkeypatch, capsys):
+    assert _write(lab, monkeypatch, "spec", "this is = = not valid") == EXIT_ERR
+    assert "pipeline schema" in capsys.readouterr().err
 
 
 def test_empty_stdin_still_says_how_to_fix_it(lab, monkeypatch, capsys):
@@ -121,23 +59,39 @@ def test_empty_stdin_still_says_how_to_fix_it(lab, monkeypatch, capsys):
 
 # --- the schema command ---------------------------------------------------------------
 
+AGENT_ARTIFACTS = ["spec", "plan", "validation", "lessons", "plan_review", "code_review"]
+
+
+@pytest.mark.parametrize("artifact", AGENT_ARTIFACTS)
+def test_every_schema_is_a_json_object(artifact):
+    assert isinstance(json.loads(TEMPLATES[artifact]), dict)
+
 
 @pytest.mark.parametrize("artifact", ["spec", "plan", "validation", "lessons"])
-def test_every_template_is_valid_toml_with_no_braces_and_loads_as_its_artifact(artifact):
-    text = TEMPLATES[artifact]
-    assert "{" not in text and "}" not in text
-    obj = artifact_from_dict(artifact, tomllib.loads(text))
-    assert obj is not None
+def test_a_stored_artifacts_schema_loads_as_that_artifact(artifact):
+    assert artifact_from_dict(artifact, json.loads(TEMPLATES[artifact])) is not None
 
 
-def test_the_plan_template_is_a_structurally_valid_plan():
-    plan = artifact_from_dict("plan", tomllib.loads(TEMPLATES["plan"]))
-    assert validate_plan(plan) == []
+def test_the_plan_example_is_a_structurally_valid_plan():
+    assert validate_plan(artifact_from_dict("plan", json.loads(TEMPLATES["plan"]))) == []
 
 
-def test_schema_prints_the_template(capsys):
-    assert main(["pipeline", "schema", "spec"]) == EXIT_OK
-    assert capsys.readouterr().out == TEMPLATES["spec"]
+def test_the_spec_example_names_the_fields_a_spec_needs():
+    spec = artifact_from_dict("spec", json.loads(TEMPLATES["spec"]))
+    assert all(getattr(spec, f) for f in ("claim", "entry", "exit", "falsifier", "lookahead"))
+    assert [p for p in validate_spec(spec) if "missing" in p] == []
+
+
+def test_the_review_schemas_show_the_fields_the_inbox_reads():
+    assert {"approved", "objections", "reviewer"} <= set(json.loads(TEMPLATES["plan_review"]))
+    assert {"strategy", "approved", "objections", "reviewer"} <= set(
+        json.loads(TEMPLATES["code_review"]))
+
+
+@pytest.mark.parametrize("artifact", AGENT_ARTIFACTS)
+def test_schema_prints_the_template(artifact, capsys):
+    assert main(["pipeline", "schema", artifact]) == EXIT_OK
+    assert capsys.readouterr().out == TEMPLATES[artifact]
 
 
 # --- the runner: the repo's venv first on PATH ----------------------------------------

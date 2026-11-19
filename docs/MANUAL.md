@@ -182,8 +182,11 @@ gates re-run (`HERMES_DEV_BASE` sets the base branch, default `master`). Nothing
 for reflection, whether the thesis is due, and each open idea's next action.
 `hermes pipeline context <id>` is the one thing a fresh session needs. `approvals` and `answer`
 are how you batch-answer what agents parked; only you can (the role must be unset).
-`write <id> spec|plan|validation|lessons --file f.json` stores an artifact under the writer's
-`HERMES_ROLE`; `approve-plan` is the Validator's. Run a planned variant with
+`write <id> spec|plan|validation|lessons --file f.json` (JSON) stores an artifact under the
+writer's `HERMES_ROLE`; `approve-plan` is the Validator's. Those two, `amend-plan` and
+`review-code` are the owner's route: an agent writes JSON into `research/ideas/<id>/inbox/` with
+its `Write` tool, and a hook checks it as it is written and commits it through the same store
+calls (a bad file comes back to the agent with the reasons, in the same session). Run a planned variant with
 `hermes run --idea <id> --variant <variant id>`; `hermes trials <id> --plan` lists planned but
 unrun variants and trials that ran outside the plan. With `HERMES_IDEA` set, what an idea reads
 is logged and counts against it (see holdout, trials and the deflated Sharpe).
@@ -782,7 +785,8 @@ and **what went unmeasured**.
 | Command | Stage | Does |
 |---|---|---|
 | `hermes ideas [add\|set\|rm]` | 1 | The idea backlog; moves are guarded (ADR-0017) |
-| `hermes pipeline status\|context\|approvals\|answer\|reopen\|write\|approve-plan` | all | State, the context pack, owner approvals, artifacts |
+| `hermes pipeline status\|context\|approvals\|answer\|reopen\|write\|approve-plan` | all | State, the context pack, owner approvals, artifacts (`write`: JSON only; the agents use the inbox instead) |
+| `hermes pipeline hook pre\|post` | agents | The Claude Code hooks that gate and commit an agent's inbox files (the runner configures them; not run by hand) |
 | `hermes pipeline run\|step\|validate\|amend-plan\|extension\|estimate-advisor` | all | The driver, the Validator's computed half, plan amendment, the Developer record, the advisor cost |
 | `hermes strategies` | 2 | What's runnable; broken files with their error |
 | `hermes run <name>` | 3 | Run + record. `--note` is effectively mandatory |

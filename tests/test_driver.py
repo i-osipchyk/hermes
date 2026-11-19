@@ -318,3 +318,35 @@ def test_a_failing_analysis_stalls_the_step_rather_than_filling_on_nothing(proj)
     summary = proj.driver.run(idea)
 
     assert summary.stopped == "stalled" and "analy" in summary.detail
+
+
+def test_a_role_step_is_told_which_inbox_file_to_write(proj):
+    idea = proj.idea()
+    proj.driver.run(idea, max_steps=1)
+    prompt = proj.runner.calls[0]["prompt"]
+    path = proj.cfg.ideas_dir / idea / "inbox" / "spec.json"
+    assert f"Write {path}" in prompt and "Write tool" in prompt
+
+
+def test_a_step_with_no_inbox_file_is_not_told_to_write_one(proj):
+    idea = proj.idea()
+    proj.driver.run(idea)
+    quant = [c for c in proj.runner.calls if c["step"] == "write_strategy"]
+    assert quant and "inbox" not in quant[0]["prompt"]
+
+
+def test_a_stale_inbox_file_is_removed_before_the_step_so_it_is_never_committed(proj):
+    idea = proj.idea()
+    stale = proj.cfg.ideas_dir / idea / "inbox" / "spec.json"
+    stale.parent.mkdir(parents=True)
+    stale.write_text('{"claim": "left over from an earlier session"}')
+    seen = {}
+    real = proj.runner.scripts[("researcher", "write_spec")]
+
+    def script(i, p):
+        seen["stale_present"] = stale.exists()
+        return real(i, p)
+
+    proj.runner.scripts[("researcher", "write_spec")] = script
+    proj.driver.run(idea, max_steps=1)
+    assert seen["stale_present"] is False

@@ -52,14 +52,14 @@ def test_the_baseline_does_not_count_toward_axis_diversity_or_as_a_nudge():
 
 
 def test_the_helper_plan_and_the_template_include_a_baseline():
-    import tomllib
+    import json
 
     from hermes.research.artifact_templates import TEMPLATES
     from hermes.research.artifacts import artifact_from_dict
 
     assert validate_plan(good_plan()) == []
     assert any(v["axis"] == "baseline" for v in good_plan().variants)
-    assert validate_plan(artifact_from_dict("plan", tomllib.loads(TEMPLATES["plan"]))) == []
+    assert validate_plan(artifact_from_dict("plan", json.loads(TEMPLATES["plan"]))) == []
 
 
 def test_the_baseline_runs_as_a_planned_variant_not_outside_the_plan(tmp_path):

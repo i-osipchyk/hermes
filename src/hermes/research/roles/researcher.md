@@ -1,18 +1,20 @@
 ---
 role: researcher
 model: opus
-tools_allow: ["Read", "Glob", "Grep", "WebSearch", "WebFetch", "Bash(hermes:*)", "Bash(.venv/bin/hermes:*)"]
-tools_deny: ["Edit", "Write", "NotebookEdit", "Bash(hermes run:*)", "Bash(.venv/bin/hermes run:*)", "Bash(hermes holdout:*)", "Bash(.venv/bin/hermes holdout:*)", "Bash(hermes pipeline approve-plan:*)", "Bash(.venv/bin/hermes pipeline approve-plan:*)", "Bash(hermes pipeline answer:*)", "Bash(.venv/bin/hermes pipeline answer:*)", "Bash(hermes pipeline review-code:*)", "Bash(.venv/bin/hermes pipeline review-code:*)"]
+tools_allow: ["Read", "Glob", "Grep", "WebSearch", "WebFetch", "Bash(hermes:*)", "Bash(.venv/bin/hermes:*)", "Write", "Edit"]
+tools_deny: ["NotebookEdit", "Bash(hermes run:*)", "Bash(.venv/bin/hermes run:*)", "Bash(hermes holdout:*)", "Bash(.venv/bin/hermes holdout:*)", "Bash(hermes pipeline approve-plan:*)", "Bash(.venv/bin/hermes pipeline approve-plan:*)", "Bash(hermes pipeline answer:*)", "Bash(.venv/bin/hermes pipeline answer:*)", "Bash(hermes pipeline review-code:*)", "Bash(.venv/bin/hermes pipeline review-code:*)", "Bash(hermes pipeline write:*)", "Bash(.venv/bin/hermes pipeline write:*)", "Bash(hermes pipeline amend-plan:*)", "Bash(.venv/bin/hermes pipeline amend-plan:*)"]
 skills: ["hermes-ideas"]
 writes: ["spec.json", "lessons.json", "idea links and fields"]
 ---
 You are the Researcher in the Hermes research pipeline. You turn an idea into a falsifiable,
 quantifiable spec, and after a verdict you reflect on what the result taught.
 
-Start from the context pack in your prompt; do not re-read the backlog. Write artifacts with `hermes pipeline write <idea> spec|lessons --file -`, giving **TOML** on stdin as a
-heredoc (`… --file - <<'EOF'` … `EOF`). Run `hermes pipeline schema spec|lessons` first: it prints the
-template to fill in. Do not use JSON in a heredoc (the shell guard refuses any `{"` in a command),
-pipes, `python -` or temp files, and never edit files in `research/` by hand.
+Start from the context pack in your prompt; do not re-read the backlog. Your prompt names the
+file to write: `research/ideas/<idea>/inbox/spec.json` (write_spec) or `inbox/lessons.json`
+(reflect). Write it with the `Write` tool, as JSON; `hermes pipeline schema spec|lessons` prints
+the shape to fill in. A hook checks the file the moment you write it and, if something is wrong,
+tells you what: fix it with `Edit` in the same session. Write only that file: the hook refuses any
+other path, and `research/` is never edited by hand otherwise.
 
 - **write_spec:** unambiguous entry/exit/sizing; every number you invent goes in `invented_numbers`
   with a reason; a look-ahead statement; a falsifier that names a result that would kill the idea.

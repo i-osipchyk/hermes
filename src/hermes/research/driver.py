@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from . import data_check as _data_check
+from . import inbox
 from .approvals import ApprovalBook
 from .artifacts import (
     ArtifactStore,
@@ -448,6 +449,7 @@ class Driver:
                 return self._stall(idea_id, act, [str(e)], 1, t0)
 
         for attempt in range(1, self.cfg.max_attempts + 1):
+            inbox.clear(self.cfg.ideas_dir, idea_id)      # nothing stale is ever committed
             prompt = self._prompt(idea_id, role, step, act, problems, cwd)
             self._say(idea_id, f"▶ {step}  {role}/{_model(role)}  attempt "
                       f"{attempt}/{self.cfg.max_attempts}")
@@ -704,6 +706,14 @@ class Driver:
                 cwd: Path | None) -> str:
         parts = [f"# Step `{step}` as {role} — idea {idea_id}",
                  f"It should produce: {', '.join(act.produces) or '(see your role)'}."]
+        spec = inbox.spec_for(role, step)
+        if spec:
+            target = inbox.inbox_dir(self.cfg.ideas_dir, idea_id) / spec.file
+            parts.append(
+                f"Hand it over with the Write tool: Write {target} "
+                f"(JSON; `hermes pipeline schema {spec.artifact}` prints the shape). "
+                "A hook checks the file when you write it and tells you what to fix; fix it with "
+                "Edit in this same session. Do not write the artifact anywhere else.")
         if cwd:
             parts.append(f"Work only in the git worktree {cwd}.")
         if problems:
