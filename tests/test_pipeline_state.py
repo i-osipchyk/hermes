@@ -4,6 +4,8 @@ and ``reopen``. Everything is a pure function of files on disk, so a crash costs
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from hermes.research.approvals import ApprovalBook
@@ -48,14 +50,50 @@ def _act(idea, store, **kw):
     return None if a is None else (a.role, a.step)
 
 
-def test_a_raw_idea_needs_a_spec_then_to_be_marked_quantified(book, store):
+_SEEN = {"instruments": ["XAUUSD"], "timeframes": ["1h"]}
+_WINDOW = {"start": "2012-01-01", "end": "2024-01-01"}
+
+
+def _put(store, idea, name, **doc):
+    (store.root / idea.id).mkdir(parents=True, exist_ok=True)
+    (store.root / idea.id / name).write_text(json.dumps(doc))
+
+
+def test_a_raw_idea_needs_a_spec_then_data_then_the_full_fetch_then_the_window_check(book, store):
     idea = _at(book, "raw")
     assert _act(idea, store) == ("researcher", "write_spec")
     store.write(idea.id, "spec", good_spec(), role="researcher")
     assert _act(idea, store) == ("driver", "check_data")
-    (store.root / idea.id).mkdir(parents=True, exist_ok=True)
-    (store.root / idea.id / "data_check.json").write_text('{"verdict": "ok", "rows": []}')
+    _put(store, idea, "data_check.json", verdict="ok", rows=[], **_SEEN)
+    assert _act(idea, store) == ("driver", "fetch_data")
+    _put(store, idea, "data_fetch.json", rows=[], **_SEEN)
+    assert _act(idea, store) == ("driver", "check_window")
+    _put(store, idea, "data_window.json", verdict="ok", problems=[], window=_WINDOW, **_SEEN)
     assert _act(idea, store) == ("researcher", "mark_quantified")
+
+
+def test_results_for_other_instruments_than_the_spec_names_are_not_trusted(book, store):
+    idea = _at(book, "raw")
+    store.write(idea.id, "spec", good_spec(), role="researcher")
+    other = {"instruments": ["NAS100"], "timeframes": ["1h"]}
+    _put(store, idea, "data_check.json", verdict="ok", rows=[], **other)
+    assert _act(idea, store) == ("driver", "check_data")
+    _put(store, idea, "data_check.json", verdict="ok", rows=[], **_SEEN)
+    _put(store, idea, "data_fetch.json", rows=[], **other)
+    assert _act(idea, store) == ("driver", "fetch_data")
+    _put(store, idea, "data_fetch.json", rows=[], **_SEEN)
+    _put(store, idea, "data_window.json", verdict="ok", problems=[], window=_WINDOW, **other)
+    assert _act(idea, store) == ("driver", "check_window")
+
+
+def test_a_window_that_does_not_match_the_data_goes_back_to_the_researcher(book, store):
+    idea = _at(book, "raw")
+    store.write(idea.id, "spec", good_spec(), role="researcher")
+    _put(store, idea, "data_check.json", verdict="ok", rows=[], **_SEEN)
+    _put(store, idea, "data_fetch.json", rows=[], **_SEEN)
+    _put(store, idea, "data_window.json", verdict="spec_mismatch", problems=["x"],
+         window=_WINDOW, **_SEEN)
+    assert _act(idea, store) == ("researcher", "write_spec")
 
 
 def test_a_failed_data_check_is_run_again_not_trusted(book, store):

@@ -65,8 +65,8 @@ def test_the_helper_plan_and_the_template_include_a_baseline():
 def test_the_baseline_runs_as_a_planned_variant_not_outside_the_plan(tmp_path):
     proj = Project(tmp_path)
     idea = proj.idea()
-    proj.driver.run(idea, until="fetch_data")
-    proj.driver.run(idea, max_steps=2)            # fetch, then the scripted Quant runs every variant
+    proj.driver.run(idea, until="run_variants")
+    proj.driver.run(idea, max_steps=1)            # the scripted Quant runs every variant
     check = proj.driver.context(idea)["plan"]["variants"]
     assert [v["ran"] for v in check] == [True] * len(check)
 

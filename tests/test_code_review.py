@@ -309,7 +309,7 @@ def test_the_validator_is_told_which_files_wait_for_it(tmp_path):
 
     proj = Project(tmp_path)
     idea = proj.idea()
-    proj.driver.run(idea, until="fetch_data")
+    proj.driver.run(idea, until="run_variants")
     (proj.tmp / "strategies" / "s1_v1.py").write_text("# variant\n")
     from hermes.research.code_review import request_review
     request_review(proj.store.root, idea, "s1_v1")

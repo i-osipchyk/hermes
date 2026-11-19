@@ -46,7 +46,9 @@ the reset.
   stay valid and are backfilled lazily when next touched.
 - Per-idea artifacts live in `research/ideas/<id>/` and are committed like `ideas.json`:
   `spec.json`, `plan.json` (the pre-registered test plan), `trials.json`, `validation.json`,
-  `lessons.json`, `holdout.json`, `reads.jsonl`. Anything an iteration needs to know about what
+  `lessons.json`, `holdout.json`, `reads.jsonl`, and the driver's `data_check.json`,
+  `data_fetch.json` and `data_window.json` (before `quantified`: check, fetch the full history,
+  confirm it covers the spec's `window`). Anything an iteration needs to know about what
   was tested must be readable from there.
 - Idea records gain `parent`, `informed_by`, a structured failure reason (which assumption broke),
   and dedupe against rejected ideas.

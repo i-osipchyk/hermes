@@ -138,12 +138,13 @@ atomic write (temp file then rename), strict JSON.
 
 | File | Written by | Contents |
 |---|---|---|
-| `spec.json` | Researcher, Quant | claim, mechanism, instruments, timeframes, data needs, entry/exit/sizing rules, declared `Parameter`s (target ≤ 3), every invented number named, a look-ahead statement, expected sign and size, **falsifier**, infra needs, strategy path |
+| `spec.json` | Researcher, Quant | claim, mechanism, instruments, timeframes, **`window {start, end}`** (ISO dates; `end` at most the holdout start), data needs, entry/exit/sizing rules, declared `Parameter`s (target ≤ 3), every invented number named, a look-ahead statement, expected sign and size, **falsifier**, infra needs, strategy path |
 | `plan.json` | Quant drafts, Validator reviews | variants `{id, axis, change, tests, decision_rule}`, budget `{max_clusters, max_extensions: 3}`, `review {approved, objections, reviewer}`, `locked_hash` set on approval |
 | `trials.json` | CLI (`hermes trials`) | existing |
 | `holdout.json` | CLI (`holdout unlock`) | existing |
 | `validation.json` | **Validator only** | per-axis pointers into `analysis.json`, `evidence` (`sufficient`/`insufficient`, with `evidence_reason`), `N_eff`, DSR, null p, holdout state, verdict (`reject`/`continue`/`ready_for_unlock`/`validated`), objections, **axes not measured with the command that would measure them** |
 | `plan_review.json` | **the store only** (no agent role) | append-only log of every plan review: plan hash read, verdict, objections, reviewer, amendment count |
+| `data_check.json`, `data_fetch.json`, `data_window.json` | driver | the data check, the full-history fetch (first bar, last bar, bar count, holdout start per row) and the window check (`ok` / `spec_mismatch` / `too_short`, with problems). Each records the instruments and timeframes it was computed for and is ignored when the spec changes them |
 | `lessons.json` | Researcher (reflection) | what was tested (cluster ids, run keys), outcome, `failure`, what would change my mind, `next_hypotheses [{title, hypothesis, informed_by}]`, infra gaps, surprises |
 | `reads.jsonl` | CLI | the reads log (step 5) |
 
@@ -164,7 +165,7 @@ Rules:
 ## 4. Spec and plan validators — `research/artifacts.py`
 
 `validate_spec(spec)` and `validate_plan(plan)` return a list of problems (empty = valid): every
-number named, ≤ 3 parameters unless justified, a falsifier present, each variant has an axis from
+number named, a `window` of two ISO dates with start before end, ≤ 3 parameters unless justified, a falsifier present, each variant has an axis from
 the closed vocabulary (`entry`, `exit`, `regime_filter`, `instrument`, `timeframe`, `horizon`) and
 a parameter nudge is rejected as an axis, a decision rule per variant. These are structural checks
 only; whether the plan is *good* is the Validator's judgement.

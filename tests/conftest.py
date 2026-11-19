@@ -30,3 +30,13 @@ def _no_data_probe_network(monkeypatch):
     """The driver's data check may fetch a week of bars to confirm an instrument; no test
     ever does. The stand-in answers "found" so the ordinary path is exercised."""
     monkeypatch.setattr("hermes.research.data_check.real_probe", lambda source, ticker, tf: 1)
+
+
+@pytest.fixture(autouse=True)
+def _no_data_fetch_network(monkeypatch):
+    """The driver fetches an instrument's whole history at the spec stage; no test ever does.
+    The stand-in reports ten years of bars and a holdout, so the window check passes."""
+    row = {"holdout_start": "2025-01-01T00:00:00+00:00", "bars": 90_000,
+           "first": "2010-01-01T00:00:00+00:00", "last": "2026-11-01T00:00:00+00:00"}
+    monkeypatch.setattr("hermes.research.driver.real_warm",
+                        lambda cache_root: lambda source, ticker, tf: dict(row))

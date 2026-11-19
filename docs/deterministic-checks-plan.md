@@ -79,6 +79,8 @@ Researcher/Quant write to `plan_review` raises `ArtifactPermission`. Missing fil
 
 ## 2. Fetch the full history at the spec stage, and confirm the date range
 
+**Status.** Done (step 4). Two differences from the text below: `too_short` uses the existing failure kind `data_limit` (not `data`), and `check_window` rejects the idea inside the driver step, so `next_action` has no separate branch for it. Tests: `tests/test_window_check.py`, the raw-idea ordering in `tests/test_pipeline_state.py`, and the driver cases in `tests/test_driver.py`. `tests/conftest.py` stubs the real fetch.
+
 **Today.** In `raw`/`literature_done`: `write_spec` → `add_source` → `check_data` (a one-week
 probe) → `mark_quantified`. The full fetch (`fetch_data`) runs only in `testing`, after the plan is
 locked and the strategy coded. History depth, gaps and "can a holdout be carved" are first seen

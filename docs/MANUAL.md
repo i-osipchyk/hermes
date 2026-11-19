@@ -143,7 +143,10 @@ print(book.pipeline())                  # {'raw': 3, 'quantified': 1, ...}
 follows `validated` once the owner approves. Moves are guarded **in the library** (ADR-0017): an
 illegal edge raises, and there is no `--force`.
 
-- `quantified` needs a valid `spec.json`; `testing` needs a `plan.json` the Validator has
+- `quantified` needs a valid `spec.json` (with a `window`) and the data steps behind it: the driver runs
+  `check_data`, then `fetch_data` (the whole history, which freezes the holdout), then `check_window`.
+  A window the data cannot cover goes back to the Researcher; a history too short for a holdout
+  rejects the idea (`data_limit`) before a Quant is spent; `testing` needs a `plan.json` the Validator has
   approved and locked; `literature_done` needs a source link (`--link`) unless the source is
   `discretionary` or `data`; `rejected` needs a failure (`--failure-kind`,
   `--failure-assumption`) and a verdict; `needs_infra` names the missing capability.

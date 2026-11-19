@@ -41,6 +41,8 @@ The spec is the only artifact in the chain that no independent agent reads. A Re
 
 **Evidence from the run.** The plan review objected that NAS100 5m had about 9 sessions cached and US500 about 3 weeks, because the check had only proved a one-week probe. The Validator had to ask for the real window to be confirmed.
 
+**Status.** Done (step 4): the spec carries `window {start, end}`; the driver runs `fetch_data` right after `check_data` (in `raw`/`literature_done`), then `check_window` (`window_check.py`, writes `data_window.json`). `spec_mismatch` sends the Researcher back to `write_spec` with the problems; `too_short` rejects the idea with `failure.kind = data_limit`. `data_check.json`, `data_fetch.json` and `data_window.json` are ignored when the spec's instruments or timeframes change. The fetch in `testing` stays only as a fallback for ideas that have no `data_fetch.json`.
+
 **Proposed fix.** Report the real first and last bar and bar count per row at `check_data` (a cheap metadata read once the history is cached), and compare them with what the plan will need. A history too short for a holdout should end the idea before a Quant is spent on it.
 
 ## 3. Plan review history is lost

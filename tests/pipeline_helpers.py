@@ -46,6 +46,9 @@ class Project:
         self.analyzed: list[tuple[str, str]] = []
         self.fetched: list[tuple[str, str, str]] = []
         self.fetch_error: Exception | None = None
+        self.fetch_row: dict = {"holdout_start": "2025-01-01T00:00:00+00:00", "bars": 90_000,
+                                "first": "2010-01-01T00:00:00+00:00",
+                                "last": "2026-11-01T00:00:00+00:00"}
         self.driver = Driver(self.cfg, self.runner, unlocker=self.unlock, filler=self.fill,
                              data_checker=self.data_check, analyzer=self.analyze,
                              strategy_checker=lambda name, spec: [], fetcher=self.fetch, **driver_kw)
@@ -99,7 +102,7 @@ class Project:
         if self.fetch_error is not None:
             raise self.fetch_error
         self.fetched.append((source, ticker, tf))
-        return {"holdout_start": "2025-01-01T00:00:00+00:00", "bars": 1000}
+        return dict(self.fetch_row)
 
     def analyze(self, idea, run_key):
         self.analyzed.append((idea, run_key))

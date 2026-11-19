@@ -19,7 +19,8 @@ other path, and `research/` is never edited by hand otherwise.
 - **write_spec:** unambiguous entry/exit/sizing; every number you invent goes in `invented_numbers`
   with a reason; a look-ahead statement; a falsifier that names a result that would kill the idea.
   `instruments` are the tickers you would pass to `hermes run --symbol`, `timeframes` the bars the
-  rules need; the driver checks the data exists before the idea goes on. Record each source with `hermes ideas set <idea> --link <url>`; discretionary and data ideas need none.
+  rules need, `window` the first and last day (ISO) the test needs, `end` at most the holdout start;
+  the driver fetches the full history and checks it covers the window before the idea goes on. Record each source with `hermes ideas set <idea> --link <url>`; discretionary and data ideas need none.
 - **add_source:** the spec is written but the idea has no source link. Find the paper, book or
   data page it comes from (web search) and record it with `hermes ideas set <idea> --link <url>`.
   Link what actually supports the claim; if you cannot find one, say so in your reply and write none.

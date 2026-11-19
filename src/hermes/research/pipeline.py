@@ -14,11 +14,12 @@ from typing import Any
 from .artifacts import validate_spec, variants_hash
 from .children import read_children
 from .code_review import code_state
-from .data_check import read_data_check
-from .data_fetch import fetched
+from .data_check import matches_spec, read_data_check
+from .data_fetch import fetched, read_data_fetch
 from .dev_flow import read_extensions
 from .ideas import lacks_source_link
 from .thesis import DEFAULT_THESIS_PATH, due
+from .window_check import read_data_window, window_current
 
 
 @dataclass(frozen=True)
@@ -79,8 +80,17 @@ def next_action(idea: Any, store: Any, *, ran_variants: set[str] | None = None,
         if lacks_source_link(idea):
             return Action("researcher", "add_source", ("spec.json",), ("a source link",))
         check = read_data_check(store.root, idea.id)
-        if check is None or check.get("verdict") != "ok":      # re-checked until it is ok
+        if (check is None or check.get("verdict") != "ok"      # re-checked until it is ok
+                or not matches_spec(check, spec)):
             return Action("driver", "check_data", ("spec.json",), ("data_check.json",))
+        if not matches_spec(read_data_fetch(store.root, idea.id), spec):
+            return Action("driver", "fetch_data", ("data_check.json",), ("data_fetch.json",))
+        window = read_data_window(store.root, idea.id)
+        if not window_current(window, spec):
+            return Action("driver", "check_window", ("spec.json", "data_fetch.json"),
+                          ("data_window.json",))
+        if window and window["verdict"] == "spec_mismatch":
+            return Action("researcher", "write_spec", ("data_window.json",), ("spec.json",))
         return Action("researcher", "mark_quantified", ("spec.json",), ())
     if s in ("quantified", "coded"):
         if plan is None or _sent_back(plan):

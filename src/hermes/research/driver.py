@@ -39,7 +39,7 @@ from .children import spawn_children
 from .code_review import MAX_CODE_ROUNDS, code_state, read_requests, rounds
 from .context import build_context, render_context
 from .data_check import DataCheck, check_spec_data, write_data_check
-from .data_fetch import real_warm, warm_rows, watching, write_data_fetch
+from .data_fetch import read_data_fetch, real_warm, warm_rows, watching, write_data_fetch
 from .dev_flow import DevFlow, ExtensionLimit
 from .ideas import IdeaBook, IllegalTransition, lacks_source_link
 from .jsonsafe import encode_nonfinite
@@ -51,6 +51,12 @@ from .reads import ReadsLog
 from .roles import STEP_ROLE, RoleRunner, RunResult, load_role
 from .trials import TrialRegistry
 from .validation_fill import REQUIRED_AXES, best_candidate, unmeasured_required
+from .window_check import (
+    check_window,
+    read_data_window,
+    window_current,
+    write_data_window,
+)
 
 EXIT_PAUSED = 3
 DEFAULT_MAX_STEPS = 40
@@ -60,7 +66,7 @@ DEFAULT_MAX_ATTEMPTS = 3          # 1 try + 2 retries
 TRANSITION_STEPS = {"mark_quantified": "quantified", "mark_coded": "coded",
                     "mark_testing": "testing", "resume_from_infra": "quantified"}
 _DRIVER_STEPS = (*TRANSITION_STEPS, "reject_idea", "unlock_holdout", "check_data",
-                 "request_forward_test", "spawn_children", "fetch_data")
+                 "request_forward_test", "spawn_children", "fetch_data", "check_window")
 
 
 def _model(role: str) -> str:
@@ -310,7 +316,7 @@ class Driver:
         later answer re-checks; a missing capability goes to the Developer."""
         spec = self.store.read(idea_id, "spec")
         check = self.data_checker(spec)
-        path = write_data_check(self.cfg.ideas_dir, idea_id, check)
+        path = write_data_check(self.cfg.ideas_dir, idea_id, check, spec)
         self._say(idea_id, f"data check: {check.verdict}", 1)
         for r in check.rows:
             self._say(idea_id, f"· {r.instrument} {r.timeframe}: {r.state}"
@@ -367,7 +373,25 @@ class Driver:
                     self.cfg.sleep(wait)
 
         rows = warm_rows(self.cfg.ideas_dir, idea_id, warm=warm, on_start=start, on_done=done)
-        write_data_fetch(self.cfg.ideas_dir, idea_id, rows)
+        write_data_fetch(self.cfg.ideas_dir, idea_id, rows, self.store.read(idea_id, "spec"))
+
+    def _check_window(self, idea_id: str) -> None:
+        """Does the fetched history cover the window the spec asks for, with a holdout carved?
+        ``too_short`` ends the idea here (more infrastructure does not make history longer);
+        ``spec_mismatch`` goes back to the Researcher with the problems."""
+        spec = self.store.read(idea_id, "spec")
+        rows = (read_data_fetch(self.cfg.ideas_dir, idea_id) or {}).get("rows", [])
+        check = check_window(spec.window, rows)
+        write_data_window(self.cfg.ideas_dir, idea_id, check, spec)
+        self._say(idea_id, f"window check: {check.verdict}", 1)
+        for p in check.problems:
+            self._say(idea_id, f"· {p}", 2)
+        if check.verdict == "too_short":
+            detail = "; ".join(check.problems)
+            self.book.update(idea_id, status="rejected", verdict=detail,
+                             reason="driver: check_window", failure={
+                                 "kind": "data_limit", "detail": detail,
+                                 "assumption": "the history is long enough to test and hold out"})
 
     def _check_strategy(self, name: str, spec: Any) -> list[str]:
         from .strategy_check import check_strategy_isolated
@@ -406,6 +430,9 @@ class Driver:
         if act.step == "fetch_data":
             self._fetch_data(idea_id)
             return None
+        if act.step == "check_window":
+            self._check_window(idea_id)
+            return None
         if act.step == "spawn_children":
             spawn_children(idea_id, book=self.book, store=self.store)
             return None
@@ -426,8 +453,21 @@ class Driver:
             if self.book.get(idea_id).status not in ("validated", "rejected"):
                 raise RuntimeError("the holdout unlock left the idea undecided")
 
+    def _window_problems(self, idea_id: str) -> list[str]:
+        """What the data could not give the spec's window, while the spec still asks for it."""
+        spec = self.store.read(idea_id, "spec")
+        doc = read_data_window(self.cfg.ideas_dir, idea_id)
+        if spec is None or doc is None or doc.get("verdict") != "spec_mismatch":
+            return []
+        if not window_current(doc, spec):
+            return []                                  # the spec was changed: checked again
+        return [f"the fetched data does not fit the spec's window: {p}; change the window, "
+                "the instruments or the timeframes" for p in doc.get("problems", [])]
+
     def _role_step(self, idea_id: str, act: Action, t0: float) -> dict:
         role, step, cwd, problems = act.role, act.step, None, []
+        if step == "write_spec":
+            problems = self._window_problems(idea_id)
         pre = self._precheck(idea_id, act)
         if pre:                                    # refused mechanically, before the Validator
             role, step = "quant", "write_plan"
@@ -584,7 +624,9 @@ class Driver:
         s = self.store
         if step == "write_spec":
             spec = s.read(idea_id, "spec")
-            return ["spec.json was not written"] if spec is None else validate_spec(spec)
+            if spec is None:
+                return ["spec.json was not written"]
+            return validate_spec(spec) or self._window_problems(idea_id)
         if step == "add_source":
             return (["no source link recorded: `hermes ideas set <idea> --link <url>` with the "
                      "paper, book or data page the idea comes from"]

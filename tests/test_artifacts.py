@@ -172,6 +172,15 @@ def test_a_good_spec_and_a_good_plan_have_no_problems():
     assert validate_plan(good_plan()) == []
 
 
+def test_a_spec_must_carry_a_parseable_window_that_starts_before_it_ends():
+    assert any("window" in p for p in validate_spec(good_spec(window={})))
+    assert any("window" in p for p in validate_spec(
+        good_spec(window={"start": "not-a-date", "end": "2024-01-01"})))
+    assert any("window" in p for p in validate_spec(
+        good_spec(window={"start": "2024-01-01", "end": "2020-01-01"})))
+    assert validate_spec(good_spec(window={"start": "2012-01-01", "end": "2024-01-01"})) == []
+
+
 def test_a_number_in_the_rules_must_be_named():
     problems = validate_spec(good_spec(exit="exit after 8 bars or at the stop"))
     assert any("8" in p and "exit" in p for p in problems), problems

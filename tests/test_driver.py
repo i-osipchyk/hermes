@@ -10,6 +10,7 @@ import pytest
 from hermes.research.artifacts import Spec
 from hermes.research.driver import EXIT_PAUSED
 from hermes.research.roles import RunResult
+from tests.artifact_helpers import good_spec
 from tests.pipeline_helpers import Project
 
 
@@ -226,7 +227,7 @@ def test_the_data_check_runs_between_the_spec_and_quantified_and_is_recorded(pro
     summary = proj.driver.run(idea, until="write_plan")
     assert summary.stopped == "until"
     assert [r["step"] for r in proj.run_log(idea) if r["role"] == "driver"] == [
-        "check_data", "mark_quantified"]
+        "check_data", "fetch_data", "check_window", "mark_quantified"]
     saved = json.loads((proj.cfg.ideas_dir / idea / "data_check.json").read_text())
     assert saved["verdict"] == "ok" and saved["rows"][0]["state"] == "cached"
 
@@ -350,3 +351,47 @@ def test_a_stale_inbox_file_is_removed_before_the_step_so_it_is_never_committed(
     proj.runner.scripts[("researcher", "write_spec")] = script
     proj.driver.run(idea, max_steps=1)
     assert seen["stale_present"] is False
+
+
+# --- the full fetch and the window check, before the idea is quantified --------------
+
+
+def test_history_too_short_for_a_holdout_rejects_the_idea_before_a_quant_is_spent(proj):
+    idea = proj.idea()
+    proj.fetch_row = {**proj.fetch_row, "holdout_start": None}
+
+    summary = proj.driver.run(idea)
+
+    got = proj.book.get(idea)
+    assert got.status == "rejected" and got.failure["kind"] == "data_limit"
+    assert "XAUUSD 1h" in got.verdict and "holdout" in got.verdict
+    assert not [c for c in proj.runner.calls if c["role"] == "quant"]
+    assert summary.stopped != "stalled"
+
+
+def test_a_window_the_data_cannot_cover_goes_back_to_the_researcher_once_then_passes(proj):
+    idea = proj.idea()
+    proj.fetch_row = {**proj.fetch_row, "first": "2013-05-01T00:00:00+00:00"}
+    rewrites = []
+
+    def write_spec(i, prompt):
+        rewrites.append(prompt)
+        window = {"start": "2014-01-01", "end": "2024-01-01"} if len(rewrites) > 1 else None
+        proj.store.write(i, "spec", good_spec(**({"window": window} if window else {})))
+
+    proj.runner.scripts[("researcher", "write_spec")] = write_spec
+
+    proj.driver.run(idea, until="write_plan")
+
+    assert len(rewrites) == 2
+    assert "data starts 2013-05-01" in rewrites[1]
+    assert proj.book.get(idea).status == "quantified"
+
+
+def test_a_researcher_who_leaves_the_mismatched_window_alone_stalls(proj):
+    idea = proj.idea()
+    proj.fetch_row = {**proj.fetch_row, "first": "2013-05-01T00:00:00+00:00"}
+
+    summary = proj.driver.run(idea, until="write_plan")
+
+    assert summary.stopped == "stalled" and "window" in summary.detail

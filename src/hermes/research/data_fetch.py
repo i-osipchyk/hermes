@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from .data_check import _cached, read_data_check
+from .data_check import _cached, read_data_check, spec_stamp
 
 
 def data_fetch_path(ideas_dir: Path | str, idea_id: str) -> Path:
@@ -66,11 +66,18 @@ def warm_rows(ideas_dir: Path | str, idea_id: str, *,
     return out
 
 
-def write_data_fetch(ideas_dir: Path | str, idea_id: str, rows: list[dict]) -> Path:
+def read_data_fetch(ideas_dir: Path | str, idea_id: str) -> dict | None:
+    path = data_fetch_path(ideas_dir, idea_id)
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def write_data_fetch(ideas_dir: Path | str, idea_id: str, rows: list[dict],
+                     spec: Any = None) -> Path:
     path = data_fetch_path(ideas_dir, idea_id)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"rows": rows, "at": datetime.now(UTC).isoformat()},
-                               indent=2, allow_nan=False, default=str) + "\n")
+    doc = {"rows": rows, "at": datetime.now(UTC).isoformat(),
+           **(spec_stamp(spec) if spec is not None else {})}
+    path.write_text(json.dumps(doc, indent=2, allow_nan=False, default=str) + "\n")
     return path
 
 

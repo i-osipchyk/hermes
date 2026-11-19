@@ -27,7 +27,7 @@ import os
 import re
 import tempfile
 from dataclasses import asdict, dataclass, field, fields
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -74,6 +74,7 @@ class Spec:
     mechanism: str = ""
     instruments: list[str] = field(default_factory=list)
     timeframes: list[str] = field(default_factory=list)
+    window: dict = field(default_factory=dict)                    # {start, end} ISO dates
     data_needs: list[str] = field(default_factory=list)
     entry: str = ""
     exit: str = ""
@@ -411,6 +412,17 @@ def _norm(x: object) -> str:
         return str(x)
 
 
+def _window_problems(window: dict) -> list[str]:
+    try:
+        start = date.fromisoformat(str(window.get("start", "")))
+        end = date.fromisoformat(str(window.get("end", "")))
+    except ValueError:
+        return ["window needs ISO dates: {\"start\": \"YYYY-MM-DD\", \"end\": \"YYYY-MM-DD\"}"]
+    if start >= end:
+        return [f"window start {start} must be before its end {end}"]
+    return []
+
+
 def validate_spec(spec: Spec) -> list[str]:
     """Problems with a spec's *shape* (empty = valid)."""
     out = []
@@ -421,6 +433,7 @@ def validate_spec(spec: Spec) -> list[str]:
         out.append("instruments is empty (the tickers you would pass to `hermes run --symbol`)")
     if not [t for t in spec.timeframes if t.strip()]:
         out.append("timeframes is empty (for example 5m, 1h, 1d)")
+    out.extend(_window_problems(spec.window))
     if not spec.lookahead.strip():
         out.append("look-ahead statement is missing (what information each decision uses)")
     values = [n.get("value") for n in spec.invented_numbers] + [

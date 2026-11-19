@@ -19,7 +19,7 @@ def proj(tmp_path):
 
 def _to_testing(proj):
     idea = proj.idea()
-    proj.driver.run(idea, until="fetch_data")
+    proj.driver.run(idea, until="run_variants")
     assert proj.book.get(idea).status == "testing"
     return idea
 
@@ -27,38 +27,50 @@ def _to_testing(proj):
 # --- when it runs ------------------------------------------------------------------------
 
 
-def test_testing_fetches_the_data_before_the_variants_are_run(proj):
+def test_the_fetch_runs_at_the_spec_stage_after_the_data_check(proj):
+    idea = proj.idea()
+    proj.driver.run(idea, until="mark_quantified")
+    assert proj.book.get(idea).status == "raw"
+    act = proj.driver.next(idea)
+    assert (act.role, act.step) == ("researcher", "mark_quantified")
+    saved = json.loads((proj.cfg.ideas_dir / idea / "data_fetch.json").read_text())
+    assert saved["rows"][0]["instrument"] == "XAUUSD" and saved["rows"][0]["holdout_start"]
+    assert saved["rows"][0]["first"] and saved["instruments"] == ["XAUUSD"]
+
+
+def test_testing_does_not_fetch_again_once_the_spec_stage_has(proj):
     idea = _to_testing(proj)
+    n = len(proj.fetched)
+    act = proj.driver.next(idea)
+    assert (act.role, act.step) == ("quant", "run_variants")
+    assert len(proj.fetched) == n
+
+
+def test_an_idea_in_testing_with_no_fetch_on_record_still_fetches_first(proj):
+    """In flight before the fetch moved to the spec stage: it must not stall."""
+    idea = _to_testing(proj)
+    (proj.cfg.ideas_dir / idea / "data_fetch.json").unlink()
     act = proj.driver.next(idea)
     assert (act.role, act.step) == ("driver", "fetch_data")
 
 
-def test_once_fetched_the_quant_goes_on_to_run_the_variants(proj):
-    idea = _to_testing(proj)
-    proj.driver.run(idea, max_steps=1)
-    act = proj.driver.next(idea)
-    assert (act.role, act.step) == ("quant", "run_variants")
-    saved = json.loads((proj.cfg.ideas_dir / idea / "data_fetch.json").read_text())
-    assert saved["rows"][0]["instrument"] == "XAUUSD" and saved["rows"][0]["holdout_start"]
-
-
 def test_the_fetch_is_not_repeated_on_a_resume(proj):
     idea = _to_testing(proj)
-    proj.driver.run(idea, max_steps=1)
     n = len(proj.fetched)
     proj.driver.run(idea, max_steps=1)
     assert len(proj.fetched) == n
 
 
 def test_the_step_is_narrated_with_what_it_did(proj):
-    idea = _to_testing(proj)
-    proj.driver.run(idea, max_steps=1)
+    idea = proj.idea()
+    proj.driver.run(idea, until="mark_quantified")
     log = (proj.cfg.ideas_dir / idea / "pipeline.log").read_text()
     assert "fetch_data" in log and "XAUUSD" in log and "holdout starts" in log
 
 
 def test_a_fetch_that_fails_stalls_and_a_rerun_after_the_approval_tries_again(proj):
-    idea = _to_testing(proj)
+    idea = proj.idea()
+    proj.driver.run(idea, until="fetch_data")
     proj.fetch_error = RuntimeError("connection reset")
 
     summary = proj.driver.run(idea, max_steps=1)

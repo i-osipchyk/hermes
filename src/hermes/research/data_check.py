@@ -179,10 +179,28 @@ def read_data_check(ideas_dir: Path | str, idea_id: str) -> dict | None:
     return json.loads(path.read_text()) if path.exists() else None
 
 
-def write_data_check(ideas_dir: Path | str, idea_id: str, check: DataCheck) -> Path:
+def spec_stamp(spec: Any) -> dict:
+    """What a result was computed for, so a rewritten spec does not inherit it."""
+    return {"instruments": list(spec.instruments), "timeframes": list(spec.timeframes)}
+
+
+def matches_spec(doc: dict | None, spec: Any) -> bool:
+    """False when ``doc`` was computed for other instruments or timeframes than the spec names.
+    A file with no stamp (written before it existed) is trusted."""
+    if doc is None:
+        return False
+    for key in ("instruments", "timeframes"):
+        if key in doc and sorted(doc[key]) != sorted(getattr(spec, key)):
+            return False
+    return True
+
+
+def write_data_check(ideas_dir: Path | str, idea_id: str, check: DataCheck,
+                     spec: Any = None) -> Path:
     path = data_check_path(ideas_dir, idea_id)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(check.to_dict(), indent=2, allow_nan=False) + "\n")
+    doc = {**check.to_dict(), **(spec_stamp(spec) if spec is not None else {})}
+    path.write_text(json.dumps(doc, indent=2, allow_nan=False) + "\n")
     return path
 
 
