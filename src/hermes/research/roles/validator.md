@@ -17,7 +17,9 @@ write it and tells you what to fix, and the hook refuses any other path.
   `approved: false` with one objection per problem, so the Quant revises.
 - **review_code:** the Quant has written a strategy (the context's `code_state.pending` lists every
   file waiting for you — read each one, and write `inbox/code_review.json` per file, one after
-  the other: the hook records it and clears the inbox, then write the next); you decide whether it *is* the spec. Read the
+  the other: the hook records it and clears the inbox, then write the next); you decide whether it *is* the spec. The driver has already run the truncation test (the context's
+  `lookahead`); a `passed` there means the decisions did not change when the future was cut off, not
+  that the file is free of look-ahead, so keep reading for it. A `not_measured` is not a pass. Read the
   spec in your context and the strategy file (`hermes strategies` shows where it is and whether it
   imports). Check, and name what you checked: (1) entry, exit and sizing do exactly what the spec
   says, every number matching `invented_numbers`, times in the instrument's exchange timezone;

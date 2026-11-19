@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from .data_check import read_data_check
+from .lookahead_check import read_lookahead
 from .thesis import DEFAULT_THESIS_PATH, read_thesis
 
 HISTORY_TAIL = 5
@@ -38,7 +39,10 @@ def build_context(idea_id: str, *, book: Any, store: Any, ledger: Any, registry:
         from .code_review import code_state
         cs = code_state(idea, plan, store, strategies_dir)
         code_state_section = {"approved": cs.approved, "pending": cs.pending,
-                              "objected": cs.objected, "missing": cs.missing}
+                              "objected": cs.objected, "missing": cs.missing,
+                              "unchecked": cs.unchecked, "leaky": cs.leaky}
+
+    lookahead_section = read_lookahead(store.root, idea.id)[-HISTORY_TAIL:]
 
     runs = [e for e in ledger.entries() if e.meta.idea == idea.id]
     plan_section = None
@@ -93,6 +97,7 @@ def build_context(idea_id: str, *, book: Any, store: Any, ledger: Any, registry:
         "plan_reviews": plan_review.reviews if plan_review else [],
         "code_review": asdict(code_review) if code_review else None,
         "code_state": code_state_section,
+        "lookahead": lookahead_section,
         "trials": trials,
         "validation": asdict(validation) if validation else None,
         "holdout": holdout,

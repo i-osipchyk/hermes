@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from .ledger import strategy_hash
+from .lookahead_check import latest_lookahead, read_lookahead
 
 MAX_CODE_ROUNDS = 5          # rounds of objections before the loop is declared not converging
 
@@ -74,10 +75,15 @@ class CodeState:
     pending: list[str] = field(default_factory=list)     # this exact file has not been reviewed
     objected: list[str] = field(default_factory=list)    # reviewed, with objections open
     approved: list[str] = field(default_factory=list)
+    # The look-ahead check (item 6) runs on a file before the Validator reads it. A file can be
+    # unchecked or leaky *and* pending: these lists say what is still owed, not which one is next.
+    unchecked: list[str] = field(default_factory=list)   # no look-ahead result for this exact file
+    leaky: list[str] = field(default_factory=list)       # its look-ahead check failed
 
     @property
     def ready(self) -> bool:
-        return not (self.missing or self.pending or self.objected) and bool(self.approved)
+        return not (self.missing or self.pending or self.objected or self.unchecked
+                    or self.leaky) and bool(self.approved)
 
 
 def _latest(reviews: list[dict], name: str, h: str) -> dict | None:
@@ -89,13 +95,20 @@ def _latest(reviews: list[dict], name: str, h: str) -> dict | None:
 
 def code_state(idea: Any, plan: Any, store: Any, strategies_dir: Path | str) -> CodeState:
     reviews = (store.read(idea.id, "code_review") or _Empty()).reviews
+    checks = read_lookahead(store.root, idea.id)
     out = CodeState()
     for name in strategy_names(idea, plan, read_requests(store.root, idea.id)):
         path = find_strategy(strategies_dir, name)
         if path is None:
             out.missing.append(name)
             continue
-        r = _latest(reviews, name, strategy_hash(path))
+        h = strategy_hash(path)
+        look = latest_lookahead(checks, name, h)
+        if look is None:
+            out.unchecked.append(name)
+        elif look["status"] == "failed":
+            out.leaky.append(name)
+        r = _latest(reviews, name, h)
         if r is None:
             out.pending.append(name)
         elif r.get("approved"):
@@ -130,10 +143,14 @@ def record_review(store: Any, idea_id: str, name: str, strategies_dir: Path | st
 
 
 def rounds(store: Any, idea_id: str, name: str) -> int:
-    """How many times the Validator has objected to this strategy."""
+    """How many times this strategy has been sent back: Validator objections and failed
+    look-ahead checks."""
     cr = store.read(idea_id, "code_review")
-    return sum(1 for r in (cr.reviews if cr else [])
-               if r.get("strategy") == name and not r.get("approved"))
+    objections = sum(1 for r in (cr.reviews if cr else [])
+                     if r.get("strategy") == name and not r.get("approved"))
+    leaks = sum(1 for r in read_lookahead(store.root, idea_id)
+                if r.get("strategy") == name and r.get("status") == "failed")
+    return objections + leaks
 
 
 def open_objections(store: Any, idea_id: str, name: str, strategies_dir: Path | str) -> list[str]:

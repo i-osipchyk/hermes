@@ -13,6 +13,7 @@ from hermes.research.artifacts import ArtifactStore, Lessons, Validation
 from hermes.research.code_review import record_review
 from hermes.research.ideas import IdeaBook, IllegalTransition
 from hermes.research.ledger import RunLedger
+from hermes.research.lookahead_check import LookaheadResult, record_lookahead
 from hermes.research.pipeline import Action, next_action, status_report
 from hermes.research.thesis import HEADINGS, Thesis, due, ensure_template, read_thesis
 from tests.artifact_helpers import good_plan, good_spec
@@ -124,6 +125,13 @@ def test_a_quantified_idea_walks_plan_review_strategy_and_coding(book, store, tm
     store.approve_plan(idea.id, reviewer="v", role="validator")
     assert _act(idea, store, strategies_dir=tmp_path) == ("quant", "write_strategy")   # no file
     (tmp_path / "s.py").write_text("# strategy\n")
+    assert _act(idea, store, strategies_dir=tmp_path) == ("driver", "check_lookahead")
+    record_lookahead(store.root, idea.id, "s", tmp_path / "s.py",
+                     LookaheadResult("failed", first_difference="d", reason="r"))
+    assert _act(idea, store, strategies_dir=tmp_path) == ("quant", "fix_strategy")   # leaky
+    (tmp_path / "s.py").write_text("# strategy, fixed\n")
+    assert _act(idea, store, strategies_dir=tmp_path) == ("driver", "check_lookahead")
+    record_lookahead(store.root, idea.id, "s", tmp_path / "s.py", LookaheadResult("passed"))
     assert _act(idea, store, strategies_dir=tmp_path) == ("validator", "review_code")
     record_review(store, idea.id, "s", tmp_path, approved=True, objections=[], reviewer="v",
                   role="validator")

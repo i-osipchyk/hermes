@@ -25,8 +25,13 @@ under `strategies/` as before; the hook refuses every other path.
   The file must *build*: it imports, `build_backtest()` returns a fresh `Strategy` each call, its base
   timeframe is one of the spec's, and it declares no more parameters than the spec named — the driver
   checks this and sends it back with the error if not.
-- **fix_strategy:** the Validator read your strategy and objected (the objections are in your
-  context under `code_review`). Fix what each one names in the file — do not argue in a comment —
+- **fix_strategy:** either the driver's look-ahead check failed (what changed is in your context
+  under `lookahead`: the first decision that differed when the future was cut off, or the reads the
+  static scan refused: a file, a URL, the cache, `os.environ`) or the Validator read your strategy
+  and objected (the objections are in your context under `code_review`). For a look-ahead failure,
+  find what lets a decision at time t depend on data after t and remove it; read data only through
+  the Backtest's sources. The Validator has not read the file yet.
+  For objections: Fix what each one names in the file — do not argue in a comment —
   and try it with `hermes run … --diagnostic` if you like. It is read again; a fix that changes
   nothing is not accepted. A variant that needs different code may name its own file in the plan's
   `strategy` field; that file is read too. A trial of code changed since its review is refused.

@@ -49,6 +49,11 @@ def _code_action(idea: Any, plan: Any, store: Any, strategies_dir: Path | str) -
     st = code_state(idea, plan, store, strategies_dir)
     if st.missing:
         return Action("quant", "write_strategy", ("spec.json", "plan.json"), ())
+    if st.unchecked:                    # run before it is read: a leak is not a matter of opinion
+        return Action("driver", "check_lookahead", ("strategy", "data_fetch.json"),
+                      ("lookahead.json",))
+    if st.leaky:
+        return Action("quant", "fix_strategy", ("lookahead.json",), ())
     if st.objected:
         return Action("quant", "fix_strategy", ("code_review.json",), ())
     if st.pending:

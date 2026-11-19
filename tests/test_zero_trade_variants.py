@@ -75,7 +75,7 @@ def test_changing_the_code_to_fix_it_is_progress_and_goes_to_review_first(proj):
 
     assert state["n"] == 1 and summary.steps[0]["outcome"] == "done"     # not a stall
     act = proj.driver.next(idea)
-    assert (act.role, act.step) == ("validator", "review_code")         # read before it runs again
+    assert (act.role, act.step) == ("driver", "check_lookahead")        # tested, then read
 
 
 def test_the_plan_check_shows_what_ran_without_trading(proj):

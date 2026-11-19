@@ -143,6 +143,12 @@ print(book.pipeline())                  # {'raw': 3, 'quantified': 1, ...}
 follows `validated` once the owner approves. Moves are guarded **in the library** (ADR-0017): an
 illegal edge raises, and there is no `--force`.
 
+- A written strategy is tested for look-ahead by the driver (`check_lookahead`) before the Validator
+  reads it: the strategy runs on data cut at three points in the 12 months before the holdout, and
+  every entry before each cut must match the full run. A mismatch, or a read the static scan refuses
+  (a file, a URL, the cache), goes back to the Quant; `lookahead.json` keeps each result. `passed`
+  means the decisions did not change, not that the file is clean; a universe strategy or one with no
+  trades is `not_measured`.
 - `quantified` needs a valid `spec.json` (with a `window`) and the data steps behind it: the driver runs
   `check_data`, then `fetch_data` (the whole history, which freezes the holdout), then `check_window`.
   A window the data cannot cover goes back to the Researcher; a history too short for a holdout

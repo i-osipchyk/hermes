@@ -51,6 +51,7 @@ def test_a_file_nobody_has_read_is_pending_and_a_missing_one_is_missing(lab):
 
 
 def test_approval_is_of_the_bytes_so_an_edit_is_unreviewed_again(lab):
+    _checked(lab)
     _review(lab)
     assert _state(lab).approved == ["s1"] and _state(lab).ready
     (lab[3] / "fam" / "s1.py").write_text("# v2, edited after approval\n")
@@ -102,6 +103,7 @@ def cli(lab, tmp_path, monkeypatch):
 
 def test_review_code_records_the_hash_of_the_file_as_it_is(lab, cli, capsys, monkeypatch):
     iid, common = cli
+    _checked(lab)
     monkeypatch.setenv("HERMES_ROLE", "validator")
     assert main(["pipeline", "review-code", iid, "--approve", *common, "--json"]) == EXIT_OK
     out = json.loads(capsys.readouterr().out)
@@ -242,7 +244,7 @@ def test_an_edit_during_testing_is_read_again_before_the_next_run(tmp_path):
 
     act = proj.driver.next(idea)
 
-    assert (act.role, act.step) == ("validator", "review_code")
+    assert (act.role, act.step) == ("driver", "check_lookahead")   # tested, then read
 
 
 # --- files the Quant adds after the plan was locked ----------------------------------------
@@ -280,10 +282,12 @@ def test_a_queued_file_is_pending_review_like_any_other(lab):
 
     book, store, iid, sdir = lab
     (sdir / "fam" / "s1_v1.py").write_text("# variant\n")
+    _checked(lab)
     _review(lab)
     assert _state(lab).ready
     request_review(store.root, iid, "s1_v1")
     assert _state(lab).pending == ["s1_v1"] and not _state(lab).ready
+    _checked(lab, name="s1_v1")
     _review(lab, name="s1_v1")
     assert _state(lab).ready
 
@@ -317,3 +321,92 @@ def test_the_validator_is_told_which_files_wait_for_it(tmp_path):
     ctx = proj.driver.context(idea)
 
     assert ctx["code_state"]["pending"] == ["s1_v1"] and "s1" in ctx["code_state"]["approved"]
+
+
+# --- item 6: the look-ahead check sits before the Validator reads the file ----------------------
+
+from hermes.research.lookahead_check import LookaheadResult, record_lookahead  # noqa: E402
+
+
+def _checked(lab, status="passed", name="s1", **kw):
+    book, store, iid, sdir = lab
+    from hermes.research.code_review import find_strategy
+    record_lookahead(store.root, iid, name, find_strategy(sdir, name),
+                     LookaheadResult(status, **kw))
+
+
+def test_a_file_with_no_lookahead_result_is_unchecked_and_not_ready(lab):
+    assert _state(lab).unchecked == ["s1"]
+    _review(lab)
+    assert not _state(lab).ready                       # approved, but nothing ran it
+
+
+def test_a_passed_or_not_measured_result_clears_the_file_for_the_validator(lab):
+    _checked(lab, "not_measured", reason="no trades")
+    assert _state(lab).unchecked == [] and _state(lab).pending == ["s1"]
+    _review(lab)
+    assert _state(lab).ready
+
+
+def test_a_failed_result_is_leaky_until_the_file_changes(lab):
+    _checked(lab, "failed", first_difference="cut 2023-01-04: missing entry",
+             reason="decisions changed")
+    assert _state(lab).leaky == ["s1"] and _state(lab).unchecked == []
+    (lab[3] / "fam" / "s1.py").write_text("# v2, fixed\n")
+    assert _state(lab).unchecked == ["s1"] and _state(lab).leaky == []   # checked again
+
+
+def test_each_failed_lookahead_counts_as_a_round(lab):
+    _checked(lab, "failed", reason="x", first_difference="d")
+    (lab[3] / "fam" / "s1.py").write_text("# v2\n")
+    _checked(lab, "failed", reason="x", first_difference="d")
+    assert rounds(lab[1], lab[2], "s1") == 2
+
+
+def test_a_leaky_file_goes_to_the_quant_with_the_differences_before_the_validator_reads_it(tmp_path):
+    proj, state = _loop_project(tmp_path, objections_before_approval=0)
+    proj.lookahead_script.append(LookaheadResult(
+        "failed", first_difference="cut 2023-03-01 10:00: full run entered X, truncated did not",
+        reason="decisions before 2023-03-01 10:00 changed when the future was removed"))
+    idea = proj.idea()
+
+    summary = proj.driver.run(idea, until="run_variants")
+
+    assert summary.stopped == "until" and proj.book.get(idea).status == "testing"
+    steps = [r["step"] for r in proj.run_log(idea)]
+    start = steps.index("write_strategy")
+    assert steps[start:start + 5] == ["write_strategy", "check_lookahead", "fix_strategy",
+                                      "check_lookahead", "review_code"]
+    assert "truncated did not" in state["prompt"]          # the Quant is told what changed
+    assert len(proj.lookahead_calls) == 2
+
+
+def test_a_fix_that_leaves_the_leaky_file_unchanged_is_not_accepted(tmp_path):
+    proj, state = _loop_project(tmp_path, objections_before_approval=0)
+    proj.lookahead_script.append(LookaheadResult("failed", first_difference="d", reason="r"))
+    proj.runner.scripts[("quant", "fix_strategy")] = lambda i, p: None
+    idea = proj.idea()
+
+    summary = proj.driver.run(idea)
+
+    assert summary.stopped == "stalled" and "unchanged" in summary.detail
+
+
+def test_a_file_the_scan_refuses_is_sent_back_without_running_the_check(tmp_path):
+    proj, state = _loop_project(tmp_path, objections_before_approval=0)
+
+    def write(idea, prompt):
+        (proj.tmp / "strategies" / "s1.py").write_text("df = open('future.csv').read()\n")
+        proj.book.update(idea, strategy="s1")
+
+    def fix(idea, prompt):
+        state["prompt"] = prompt
+        (proj.tmp / "strategies" / "s1.py").write_text("x = 1\n")
+
+    proj.runner.scripts[("quant", "write_strategy")] = write
+    proj.runner.scripts[("quant", "fix_strategy")] = fix
+    idea = proj.idea()
+
+    proj.driver.run(idea, until="run_variants")
+
+    assert "open()" in state["prompt"] and len(proj.lookahead_calls) == 1   # only the fixed file

@@ -188,6 +188,24 @@ code never imported into the driver.
 `end` (`engine.py` around the `history(...) ≤ end` filter), since step 4's exclusions depend on it.
 Also the time budget: four runs over about 12 months of 5m bars; measure before fixing the timeout.
 
+### 6-as-built: where it differs from the text above
+- **The cut is applied to every `DataSource`, not to `bt.source`.** A `Strategy` has no handle on
+  `bt.source` and the engine already filters bars to `end`; a leaking strategy file builds its own
+  source and hands the same object to itself and to the Backtest, so replacing `bt.source` left its
+  copy seeing everything (the first planted leak passed). For the length of each truncated run,
+  `DataSource.history` (all subclasses) returns nothing after the cut. No `CutSource` class.
+- **Only entries are compared**, not exits: an exit depends on the forced close at the end of the
+  data, so entries before T minus one bar are the clean signal.
+- **The scan does not ban `hermes.data`.** Real strategy files import source classes from it (about
+  25 of 48), and a `DataSource` is covered by the truncation test. It bans `BarCache`,
+  `hermes.data.cache` / `holdout` imports and the string `.hermes_cache` (docstrings exempt), plus
+  `open`, `read_*` calls, `requests`/`urllib`/`socket`/`subprocess` and `os.environ`. Of 48 current
+  strategies it flags 2 (`sp500_value`, which does read the cache and a file; the other was a
+  docstring, now exempt).
+- A scan hit is recorded as a `failed` result, so the Quant fixes it before any run.
+- The window is the 12 months before `holdout_start` from `data_fetch.json` (the row of the
+  strategy's own symbol, else the first); no holdout carved gives `not_measured`.
+
 ### 6c. The honest limit, and the cheap complement
 The test only sees data that comes through the `Backtest` source. A strategy that opens a parquet or
 CSV itself, or calls a source directly, reads the same future in both runs and **passes**.

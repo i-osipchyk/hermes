@@ -49,7 +49,10 @@ class Project:
         self.fetch_row: dict = {"holdout_start": "2025-01-01T00:00:00+00:00", "bars": 90_000,
                                 "first": "2010-01-01T00:00:00+00:00",
                                 "last": "2026-11-01T00:00:00+00:00"}
+        self.lookahead_script: list = []            # results to hand out in order, then "passed"
+        self.lookahead_calls: list[tuple[str, str]] = []
         self.driver = Driver(self.cfg, self.runner, unlocker=self.unlock, filler=self.fill,
+                             lookahead_checker=self.lookahead,
                              data_checker=self.data_check, analyzer=self.analyze,
                              strategy_checker=lambda name, spec: [], fetcher=self.fetch, **driver_kw)
         self.book, self.store = self.driver.book, self.driver.store
@@ -103,6 +106,11 @@ class Project:
             raise self.fetch_error
         self.fetched.append((source, ticker, tf))
         return dict(self.fetch_row)
+
+    def lookahead(self, idea, name):
+        from hermes.research.lookahead_check import LookaheadResult
+        self.lookahead_calls.append((idea, name))
+        return self.lookahead_script.pop(0) if self.lookahead_script else LookaheadResult("passed")
 
     def analyze(self, idea, run_key):
         self.analyzed.append((idea, run_key))

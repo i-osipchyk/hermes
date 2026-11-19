@@ -36,7 +36,7 @@ from .artifacts import (
     validate_validation,
 )
 from .children import spawn_children
-from .code_review import MAX_CODE_ROUNDS, code_state, read_requests, rounds
+from .code_review import MAX_CODE_ROUNDS, code_state, find_strategy, read_requests, rounds
 from .context import build_context, render_context
 from .data_check import DataCheck, check_spec_data, write_data_check
 from .data_fetch import read_data_fetch, real_warm, warm_rows, watching, write_data_fetch
@@ -45,6 +45,13 @@ from .ideas import IdeaBook, IllegalTransition, lacks_source_link
 from .jsonsafe import encode_nonfinite
 from .ledger import RunLedger
 from .locking import LockHeld, file_lock
+from .lookahead_check import (
+    LookaheadResult,
+    check_lookahead_isolated,
+    lookahead_window,
+    record_lookahead,
+    scan_strategy,
+)
 from .pipeline import Action, next_action, ran_variants, variants_without_trades
 from .progress import Progress
 from .reads import ReadsLog
@@ -66,7 +73,8 @@ DEFAULT_MAX_ATTEMPTS = 3          # 1 try + 2 retries
 TRANSITION_STEPS = {"mark_quantified": "quantified", "mark_coded": "coded",
                     "mark_testing": "testing", "resume_from_infra": "quantified"}
 _DRIVER_STEPS = (*TRANSITION_STEPS, "reject_idea", "unlock_holdout", "check_data",
-                 "request_forward_test", "spawn_children", "fetch_data", "check_window")
+                 "request_forward_test", "spawn_children", "fetch_data", "check_window",
+                 "check_lookahead")
 
 
 def _model(role: str) -> str:
@@ -166,7 +174,8 @@ class Driver:
                  analyzer: Callable[[str, str], None] | None = None,
                  strategy_checker: Callable[[str, Any], list[str]] | None = None,
                  progress: Progress | None = None,
-                 fetcher: Callable[[str, str, str], dict] | None = None):
+                 fetcher: Callable[[str, str, str], dict] | None = None,
+                 lookahead_checker: Callable[[str, str], LookaheadResult] | None = None):
         self.cfg, self.runner = cfg, runner
         self.book = IdeaBook(cfg.ideas_file, holdout_dir=cfg.ideas_dir)
         self.store = ArtifactStore(cfg.ideas_dir)
@@ -178,6 +187,7 @@ class Driver:
         self.analyzer = analyzer or self._cli_analyze
         self.strategy_checker = strategy_checker or self._check_strategy
         self.fetcher = fetcher or real_warm(cfg.cache_root)
+        self.lookahead_checker = lookahead_checker or self._check_lookahead
         self.progress = progress or Progress(cfg.ideas_dir)    # log only unless given a console
         self.devflow = devflow or DevFlow(cfg.repo, cfg.ideas_dir)
 
@@ -393,6 +403,47 @@ class Driver:
                                  "kind": "data_limit", "detail": detail,
                                  "assumption": "the history is long enough to test and hold out"})
 
+    def _check_lookahead(self, idea_id: str, name: str) -> LookaheadResult:
+        """The truncation test on one strategy file, in a subprocess, over the 12 months before
+        the holdout (read from what the fetch recorded)."""
+        rows = (read_data_fetch(self.cfg.ideas_dir, idea_id) or {}).get("rows", [])
+        window = lookahead_window(rows, self._ticker(name))
+        if window is None:
+            return LookaheadResult("not_measured", reason="no holdout was carved, so there is no "
+                                   "in-sample window to test on")
+        return check_lookahead_isolated(self.cfg.strategies_dir, name, window)
+
+    def _ticker(self, name: str) -> str:
+        """The strategy's own default symbol, for picking its row of the fetch; '' if unknown."""
+        try:
+            from .discovery import default_config, discover_all
+            working, _ = discover_all(Path(self.cfg.strategies_dir))
+            entry = next((e for e in working if e.name == name), None)
+            return default_config(entry).symbol.ticker if entry and not entry.is_universe else ""
+        except Exception:  # noqa: BLE001 — the factory is the agent's code; fall back to row 0
+            return ""
+
+    def _run_lookahead(self, idea_id: str) -> None:
+        """Test every strategy file that has no result yet: the static scan first (reads that
+        bypass the data sources, which the truncation test cannot see), then the truncation test.
+        Both are recorded in ``lookahead.json``; a failure sends the file back to the Quant."""
+        idea = self.book.get(idea_id)
+        st = code_state(idea, self.store.read(idea_id, "plan"), self.store, self.cfg.strategies_dir)
+        for name in st.unchecked:
+            path = find_strategy(self.cfg.strategies_dir, name)
+            if path is None:
+                continue
+            scan = scan_strategy(path)
+            if scan:
+                result = LookaheadResult("failed", first_difference="; ".join(scan[:5]),
+                                         reason="the file reads data in a way the truncation "
+                                                "test cannot see: " + "; ".join(scan[:5]))
+            else:
+                result = self.lookahead_checker(idea_id, name)
+            record_lookahead(self.cfg.ideas_dir, idea_id, name, path, result)
+            self._say(idea_id, f"look-ahead check {name}: {result.status}"
+                      + (f" — {result.reason}" if result.status != "passed" else ""), 1)
+
     def _check_strategy(self, name: str, spec: Any) -> list[str]:
         from .strategy_check import check_strategy_isolated
         return check_strategy_isolated(self.cfg.strategies_dir, name, spec)
@@ -432,6 +483,9 @@ class Driver:
             return None
         if act.step == "check_window":
             self._check_window(idea_id)
+            return None
+        if act.step == "check_lookahead":
+            self._run_lookahead(idea_id)
             return None
         if act.step == "spawn_children":
             spawn_children(idea_id, book=self.book, store=self.store)
@@ -674,6 +728,10 @@ class Driver:
                 return [f"not reviewed yet: {', '.join(st.pending)} "
                         "(`hermes pipeline review-code <idea> --strategy <name> --approve` or "
                         "`--object <text>`)"]
+            if step == "fix_strategy" and st.leaky:
+                return [f"{', '.join(st.leaky)} is unchanged since its look-ahead check failed; "
+                        "read `lookahead` in your context and remove what lets a decision see "
+                        "the future"]
             if step == "fix_strategy" and st.objected:
                 return [f"{', '.join(st.objected)} is unchanged since the objections; "
                         "fix what the review asked for"]

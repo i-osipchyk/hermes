@@ -85,6 +85,8 @@ Look-ahead is the cardinal sin in this codebase, and the only defence for a gene
 
 **Evidence from the run.** The code review caught real defects by reading: hard-coded dates that would have tripped the holdout check, and a stale previous close that would have traded on an older session after a data gap. None of those was a look-ahead leak, and that is the point: nothing would have flagged one that was.
 
+**Status.** Built (step 6). `lookahead_check.py`: `check_lookahead` (truncation test), `scan_strategy` (AST scan), `lookahead.json` (append-only, keyed by `strategy_hash`). The driver runs `check_lookahead` between `write_strategy` and `review_code` (and after any later edit); `CodeState` gains `unchecked` and `leaky`; a failure goes to the Quant's `fix_strategy` with the differences in its context (`lookahead`), and counts toward `MAX_CODE_ROUNDS`. Deviations from the plan, and why, are in `docs/deterministic-checks-plan.md` § 6. Not yet measured: the time budget on real 5m data (the subprocess timeout is 900s, a guess).
+
 **Proposed fix.** A truncation test run by the driver on each strategy file before review. Run the strategy on data cut at time T, and again on data that continues past T, and require the decisions made up to T to be identical. A strategy whose past decisions change when the future is added is peeking. It needs no judgement, so it fits the "Hermes computes" rule, and it turns the review's biggest assumption into a check.
 
 ## 7. Costs are invisible in run output
