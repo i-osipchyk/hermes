@@ -51,6 +51,8 @@ When the Validator rejects a plan, its objections are written into `plan.json` u
 
 **Why it matters.** There is no record of what was objected to, whether the rewrite answered it, or how often plans are sent back. The code review does not have this problem: `code_review.json` is append-only, with one entry per review.
 
+**Status.** Done (step 2): `plan_review.json`, appended by `ArtifactStore` (`approve_plan` and a Validator write carrying objections); no agent role may write it; listed in `hermes pipeline context` as `plan_reviews`; `plan_rounds()` counts the objections. The `17ea76f4` backfill is still an owner decision.
+
 **Proposed fix.** Keep plan reviews in an append-only log (a `plan_review.json`, or a `reviews` list in the plan outside the part that is rewritten), each entry with the plan hash it read, the verdict and the objections.
 
 ## 4. `lessons.json` is unchecked and unused

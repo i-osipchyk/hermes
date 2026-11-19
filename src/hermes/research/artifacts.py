@@ -154,14 +154,27 @@ class CodeReview:
     schema_version: int = SCHEMA_VERSION
 
 
+@dataclass
+class PlanReview:
+    """``plan_review.json`` — every review of the plan, append-only, kept by the store.
+    ``{plan_hash, approved, objections, reviewer, at, amendments}``: ``plan_hash`` is the
+    variants the Validator read, ``amendments`` how many amendments the plan had by then. The
+    plan itself only carries the latest review (a rewrite resets it); this is the history."""
+
+    reviews: list[dict] = field(default_factory=list)
+    schema_version: int = SCHEMA_VERSION
+
+
 _TYPES: dict[str, type] = {"spec": Spec, "plan": Plan, "validation": Validation,
-                           "lessons": Lessons, "code_review": CodeReview}
+                           "lessons": Lessons, "code_review": CodeReview,
+                           "plan_review": PlanReview}
 _WRITERS: dict[str, tuple[str, ...]] = {
     "spec": ("researcher", "quant"),
     "plan": ("quant", "validator"),
     "validation": ("validator",),
     "lessons": ("researcher",),
     "code_review": ("validator",),
+    "plan_review": (),       # appended by the store itself; no agent edits the history
 }
 
 
@@ -181,6 +194,12 @@ def artifact_from_dict(name: str, d: dict) -> Any:
 
 def variants_hash(variants: list[dict]) -> str:
     return hashlib.sha256(json.dumps(variants, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def plan_rounds(store: ArtifactStore, idea_id: str) -> int:
+    """How many times the Validator has sent this idea's plan back."""
+    log = store.read(idea_id, "plan_review")
+    return sum(1 for r in (log.reviews if log else []) if not r.get("approved"))
 
 
 def _role(role: str | None) -> str | None:
@@ -299,6 +318,7 @@ class ArtifactStore:
             raise ValueError(f"{idea_id}: the plan is not valid: " + "; ".join(problems))
         plan.review = {"approved": True, "objections": [], "reviewer": reviewer}
         plan.locked_hash = variants_hash(plan.variants)
+        self._log_plan_review(idea_id, plan, approved=True, objections=[], reviewer=reviewer)
         self._dump(idea_id, "plan", plan)
         return plan
 
@@ -328,9 +348,21 @@ class ArtifactStore:
             return plan
         plan.locked_hash = None                          # a writer cannot grant itself the lock
         objections = plan.review.get("objections", []) if role == "validator" else []
+        if objections:
+            self._log_plan_review(idea_id, plan, approved=False, objections=list(objections),
+                                  reviewer=plan.review.get("reviewer", ""))
         plan.review = {"approved": False, "objections": objections,
                        "reviewer": plan.review.get("reviewer", "") if role == "validator" else ""}
         return plan
+
+    def _log_plan_review(self, idea_id: str, plan: Plan, *, approved: bool,
+                         objections: list[str], reviewer: str) -> None:
+        log = self.read(idea_id, "plan_review") or PlanReview()
+        log.reviews.append({
+            "plan_hash": variants_hash(plan.variants), "approved": approved,
+            "objections": objections, "reviewer": reviewer,
+            "at": datetime.now(UTC).isoformat(), "amendments": len(plan.amendments)})
+        self._dump(idea_id, "plan_review", log)
 
     # --- internals -----------------------------------------------------------------
 

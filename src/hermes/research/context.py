@@ -32,6 +32,7 @@ def build_context(idea_id: str, *, book: Any, store: Any, ledger: Any, registry:
     plan = store.read(idea.id, "plan")
     validation = store.read(idea.id, "validation")
     code_review = store.read(idea.id, "code_review")
+    plan_review = store.read(idea.id, "plan_review")
     code_state_section = None
     if strategies_dir is not None and idea.strategy:
         from .code_review import code_state
@@ -89,6 +90,7 @@ def build_context(idea_id: str, *, book: Any, store: Any, ledger: Any, registry:
         "spec": asdict(spec) if spec else None,
         "data": read_data_check(store.root, idea.id),
         "plan": plan_section,
+        "plan_reviews": plan_review.reviews if plan_review else [],
         "code_review": asdict(code_review) if code_review else None,
         "code_state": code_state_section,
         "trials": trials,

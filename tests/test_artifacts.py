@@ -17,9 +17,12 @@ from hermes.research.artifacts import (
     ArtifactStore,
     Lessons,
     PlanLocked,
+    PlanReview,
     Validation,
+    plan_rounds,
     validate_plan,
     validate_spec,
+    variants_hash,
 )
 from hermes.research.ideas import IdeaBook, IllegalTransition
 from tests.artifact_helpers import good_plan, good_spec
@@ -314,3 +317,83 @@ def test_a_new_validation_file_keeps_its_own_evidence(store):
     store.write("i1", "validation", Validation(evidence="sufficient"), role="validator")
     assert store.read("i1", "validation").evidence == "sufficient"
 
+
+# --- plan_review.json: the review history survives the rewrite ----------------------
+
+
+def _object(store, objections, **plan_kw):
+    """The Validator sends the plan back, as the CLI does: a plan carrying its objections."""
+    plan = store.read("i1", "plan")
+    store.write("i1", "plan", replace(plan, review={"approved": False, "objections": objections,
+                                                    "reviewer": "v1"}, **plan_kw),
+                role="validator")
+
+
+def test_objections_survive_the_quants_rewrite(store):
+    store.write("i1", "plan", good_plan(), role="quant")
+    _object(store, ["sample floor of 30 trades", "v1 has no lookback"])
+
+    store.write("i1", "plan", good_plan(), role="quant")      # the fix replaces the whole file
+
+    assert store.read("i1", "plan").review.get("objections") == []
+    log = store.read("i1", "plan_review").reviews
+    assert len(log) == 1 and log[0]["approved"] is False
+    assert log[0]["objections"] == ["sample floor of 30 trades", "v1 has no lookback"]
+    assert log[0]["reviewer"] == "v1" and log[0]["at"]
+
+
+def test_object_rewrite_object_approve_is_three_entries_with_the_hash_each_read(store):
+    store.write("i1", "plan", good_plan(), role="quant")
+    first = variants_hash(store.read("i1", "plan").variants)
+    _object(store, ["too thin"])
+    fixed = good_plan(variants=good_plan().variants[:2])
+    store.write("i1", "plan", fixed, role="quant")
+    second = variants_hash(fixed.variants)
+    _object(store, ["still no tolerance"])
+    store.write("i1", "plan", fixed, role="quant")
+    locked = store.approve_plan("i1", reviewer="v1", role="validator")
+
+    log = store.read("i1", "plan_review").reviews
+
+    assert [e["approved"] for e in log] == [False, False, True]
+    assert [e["plan_hash"] for e in log] == [first, second, locked.locked_hash]
+    assert log[2]["plan_hash"] == variants_hash(fixed.variants) and log[2]["objections"] == []
+
+
+def test_a_re_review_after_an_amendment_is_told_apart_by_its_amendment_count(store):
+    store.write("i1", "plan", good_plan(), role="quant")
+    locked = store.approve_plan("i1", reviewer="v1", role="validator")
+    store.amend_plan("i1", replace(locked, variants=locked.variants[:2]), role="quant")
+    store.approve_plan("i1", reviewer="v1", role="validator")
+
+    log = store.read("i1", "plan_review").reviews
+
+    assert [e["amendments"] for e in log] == [0, 1]
+    assert log[0]["plan_hash"] != log[1]["plan_hash"]
+
+
+def test_a_quant_write_that_claims_objections_is_not_logged(store):
+    store.write("i1", "plan", good_plan(review={"approved": False, "objections": ["forged"]}),
+                role="quant")
+    assert store.read("i1", "plan_review") is None
+
+
+@pytest.mark.parametrize("role", ["researcher", "quant", "validator"])
+def test_no_agent_can_write_the_review_log(store, role):
+    with pytest.raises(ArtifactPermission):
+        store.write("i1", "plan_review", PlanReview(reviews=[{"approved": True}]), role=role)
+
+
+def test_a_missing_review_log_reads_as_none_and_plan_rounds_as_zero(store):
+    assert store.read("i1", "plan_review") is None
+    assert plan_rounds(store, "i1") == 0
+
+
+def test_plan_rounds_counts_the_objections(store):
+    store.write("i1", "plan", good_plan(), role="quant")
+    _object(store, ["a"])
+    store.write("i1", "plan", good_plan(), role="quant")
+    _object(store, ["b"])
+    store.write("i1", "plan", good_plan(), role="quant")
+    store.approve_plan("i1", reviewer="v1", role="validator")
+    assert plan_rounds(store, "i1") == 2

@@ -62,12 +62,17 @@ def _build(lab, idea=None):
 
 def test_the_pack_has_every_section_the_iteration_needs(lab):
     ctx = _build(lab)
-    assert list(ctx) == ["idea", "spec", "data", "plan", "code_review", "code_state",
+    assert list(ctx) == ["idea", "spec", "data", "plan", "plan_reviews", "code_review", "code_state",
                          "trials", "validation", "holdout", "lessons", "approvals", "thesis"]
     assert ctx["idea"]["title"] == "child idea" and ctx["idea"]["parent"] == lab["parent"].id
     assert ctx["spec"]["falsifier"]
     assert ctx["validation"]["verdict"] == "continue"
     assert ctx["holdout"] == {"state": "none"}
+
+
+def test_the_pack_lists_the_plan_review_history(lab):
+    reviews = _build(lab)["plan_reviews"]
+    assert [r["approved"] for r in reviews] == [True] and reviews[0]["reviewer"] == "v"
 
 
 def test_the_plan_is_joined_to_the_runs_that_executed_each_variant(lab):
