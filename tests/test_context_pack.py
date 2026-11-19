@@ -151,3 +151,11 @@ def test_reading_another_ideas_context_is_logged_as_a_read_of_that_idea(lab, cap
 def test_max_chars_applies_to_the_text_output(lab, capsys):
     assert main(["pipeline", "context", lab["idea"].id, *_argv(lab), "--max-chars", "500"]) == EXIT_OK
     assert len(capsys.readouterr().out.rstrip("\n")) <= 500
+
+
+def test_the_pack_carries_the_costs_summary_in_the_validation_section(lab):
+    summary = {"gross_bp_per_trade": 25.0, "net_bp_per_trade": -12.5}
+    lab["store"].write(lab["idea"].id, "validation",
+                       Validation(verdict="continue", evidence="insufficient",
+                                  costs_summary=summary), role="validator")
+    assert _build(lab)["validation"]["costs_summary"] == summary

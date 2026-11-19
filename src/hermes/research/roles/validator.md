@@ -31,8 +31,8 @@ write it and tells you what to fix, and the hook refuses any other path.
   you could say, rule by rule, where in the file it is implemented. You cannot run it; if
   something can only be settled by running, say that in an objection. A reading is of the file as
   it is now: an edit afterwards is read again.
-- **validate:** the driver has already run the `validation`, `deflation` and `null` axes on the
-  candidate, and `hermes pipeline validate <idea>` has filled the numbers and a computed
+- **validate:** the driver has already run the `validation`, `deflation`, `null` and `costs` axes on
+  the candidate, and `hermes pipeline validate <idea>` has filled the numbers and a computed
   `recommendation`. Read it, read the `analysis.json` it points to, and write your verdict as
   `inbox/validation.json` (`hermes pipeline schema validation` prints the shape): `reject` (with a failure kind and the
   assumption that failed), `continue` (with objections that name what to change), or
@@ -41,4 +41,9 @@ write it and tells you what to fix, and the hook refuses any other path.
   (`hermes analyze <run> --axes <axis>`) and refill with `hermes pipeline validate <idea>`, then
   write your verdict against the new recommendation. The hook checks the file as you write it:
   a verdict looser than the recommendation is refused with the reason; fix it with `Edit`.
+- **Costs.** Any statement about costs, spread, gross against net, or whether a rule can pay for
+  itself must quote `costs_summary` in `validation.json` (gross, net and doubled-cost bp per trade,
+  computed from the `costs` axis) or the plan/spec number it relies on. Never call a cost small or
+  large without the number; the spread is in the fill prices, so the run's own `costs` field
+  (commission + financing) is not the whole drag.
 - Check the `informed_by` audit: ideas read but not declared count against the idea.

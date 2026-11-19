@@ -297,7 +297,7 @@ def test_nothing_is_analysed_when_the_stored_analysis_already_covers_the_axes(pr
     key = proj.driver.next(idea) and f"{idea}-v1"
     d = proj.ledger.path / key
     axes = [{"axis": a, "ran": True, "note": "", "data": {}, "error": None}
-            for a in ("validation", "deflation", "null")]
+            for a in ("validation", "deflation", "null", "costs")]
     (d / "analysis.json").write_text(json.dumps({"run_key": key, "axes": axes}))
     # whichever cluster is the candidate, the other one is analysed; cover both
     for other in (f"{idea}-v0", f"{idea}-v2"):

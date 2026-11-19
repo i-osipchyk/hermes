@@ -124,6 +124,7 @@ class Validation:
     holdout_state: str = ""
     axes: dict = field(default_factory=dict)             # axis -> pointer into analysis.json
     not_measured: list[dict] = field(default_factory=list)   # {axis, command}
+    costs_summary: dict = field(default_factory=dict)    # gross/net/2x-cost return, computed
     objections: list[str] = field(default_factory=list)
     read_not_declared: list[str] = field(default_factory=list)   # ideas read but not declared
     plan_check: dict = field(default_factory=dict)       # planned_not_run, run_not_planned, shared

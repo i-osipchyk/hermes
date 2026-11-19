@@ -17,6 +17,13 @@ from tests.artifact_helpers import good_plan
 from tests.pipeline_helpers import save_run
 
 
+def _m(total_return, trades=40):
+    return {"total_return": total_return, "num_trades": trades}
+
+
+COSTS = {"0.0": _m(0.10), "1.0": _m(-0.05), "2.0": _m(-0.20)}
+
+
 class Env:
     def __init__(self, tmp_path):
         self.book = IdeaBook(tmp_path / "ideas.json", holdout_dir=tmp_path / "ideas")
@@ -31,7 +38,7 @@ class Env:
         save_run(self.ledger, key, self.idea, variant, seed)
 
     def analysis(self, key, *, tier="credible", dsr=0.95, null_p=0.01, tier_reason="",
-                 ran=("validation", "deflation", "null")):
+                 ran=("validation", "deflation", "null", "costs"), costs=None):
         axes = []
         if "validation" in ran:
             axes.append({"axis": "validation", "ran": True, "note": "n",
@@ -43,7 +50,10 @@ class Env:
         if "null" in ran:
             axes.append({"axis": "null", "ran": True, "note": "n", "data": {"p_value": null_p},
                          "error": None})
-        axes.append({"axis": "costs", "ran": False, "note": "", "data": {}, "error": "not run"})
+        if "costs" in ran:
+            axes.append({"axis": "costs", "ran": True, "note": "n", "error": None,
+                         "data": costs or COSTS})
+        axes.append({"axis": "params", "ran": False, "note": "", "data": {}, "error": "not run"})
         d = self.ledger.path / key
         (d / "analysis.json").write_text(json.dumps({"run_key": key, "axes": axes}))
 
@@ -72,9 +82,9 @@ def test_unmeasured_axes_are_listed_with_the_command_that_measures_them(env):
     env.analysis("k1")
     v = env.fill()
     missing = {m["axis"]: m["command"] for m in v.not_measured}
-    assert set(missing) == set(ALL_AXES) - {"validation", "deflation", "null"}
-    assert missing["costs"] == "hermes analyze k1 --axes costs"      # analyze takes no --idea
-    assert v.axes["costs"]["ran"] is False and v.axes["costs"]["error"] == "not run"
+    assert set(missing) == set(ALL_AXES) - {"validation", "deflation", "null", "costs"}
+    assert missing["params"] == "hermes analyze k1 --axes params"    # analyze takes no --idea
+    assert v.axes["params"]["ran"] is False and v.axes["params"]["error"] == "not run"
 
 
 def test_a_missing_gate_axis_means_continue_never_clean(env):
@@ -83,6 +93,15 @@ def test_a_missing_gate_axis_means_continue_never_clean(env):
     v = env.fill()
     assert v.recommendation == "continue" and "deflation" in v.recommendation_reason
     assert "hermes analyze" in v.recommendation_reason
+
+
+def test_a_pass_never_tested_against_costs_is_not_recommended(env):
+    env.run("k1", "v1", 1)
+    env.analysis("k1", ran=("validation", "deflation", "null"))
+    v = env.fill()
+    assert v.recommendation == "continue"
+    assert "costs" in v.recommendation_reason
+    assert "hermes analyze k1 --axes costs" in v.recommendation_reason
 
 
 def test_no_analysis_at_all_is_continue_with_every_axis_unmeasured(env):
@@ -168,9 +187,9 @@ def test_the_candidate_is_the_cluster_with_the_best_sharpe(env):
 
 def test_unmeasured_required_lists_only_what_a_stored_analysis_lacks(env):
     env.run("k1", "v1", 1)
-    assert unmeasured_required(env.ledger, "k1") == ["validation", "deflation", "null"]
+    assert unmeasured_required(env.ledger, "k1") == ["validation", "deflation", "null", "costs"]
     env.analysis("k1", ran=("validation",))
-    assert unmeasured_required(env.ledger, "k1") == ["deflation", "null"]
+    assert unmeasured_required(env.ledger, "k1") == ["deflation", "null", "costs"]
     env.analysis("k1")
     assert unmeasured_required(env.ledger, "k1") == []
 
@@ -202,3 +221,23 @@ def test_the_gate_still_names_the_raw_tier_when_it_fails(env):
     env.run("k1", "v1", 1)
     env.analysis("k1", tier="exploratory")
     assert "tier 'exploratory'" in env.fill().recommendation_reason
+
+
+# --- costs_summary: gross against net, computed from the costs axis ------------------
+
+
+def test_costs_summary_gives_gross_net_and_doubled_cost_per_trade(env):
+    env.run("k1", "v1", 1)
+    env.analysis("k1")          # x0 +10%, x1 -5%, x2 -20% over 40 trades
+    assert env.fill().costs_summary == {
+        "trades": 40,
+        "gross_return": 0.10, "net_return": -0.05, "double_cost_return": -0.20,
+        "gross_bp_per_trade": 25.0, "net_bp_per_trade": -12.5, "double_cost_bp_per_trade": -50.0,
+        "cost_drag_bp_per_trade": 37.5,
+    }
+
+
+def test_costs_summary_is_empty_when_the_costs_axis_was_not_measured(env):
+    env.run("k1", "v1", 1)
+    env.analysis("k1", ran=("validation", "deflation", "null"))
+    assert env.fill().costs_summary == {}

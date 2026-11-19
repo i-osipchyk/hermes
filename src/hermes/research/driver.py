@@ -773,7 +773,7 @@ class Driver:
             self.analyzer(idea_id, key)
 
     def _cli_analyze(self, idea_id: str, run_key: str) -> None:
-        """``hermes analyze <key> --axes validation,deflation,null``: the null test replays the
+        """``hermes analyze <key> --axes validation,deflation,null,costs``: the null test replays the
         backtest many times, so this is the expensive part of the step. The analysis writes
         ``analysis.json``; the fill reads it."""
         import contextlib

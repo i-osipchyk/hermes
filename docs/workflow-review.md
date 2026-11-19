@@ -95,6 +95,8 @@ The spread is applied inside the fill prices, so the `costs` field in a run hold
 
 **Why it matters.** If the person or agent reading a run cannot see the cost it paid, they misjudge net against gross, and that is exactly the call a spread-limited intraday idea turns on.
 
+**Status.** Done (step 5). `costs` joins `REQUIRED_AXES` (the driver measures it before `validate`; a pass never tested against costs is `continue`); `validation.json` carries `costs_summary` (gross, net and doubled-cost return, and bp per trade, from the axis data); `hermes show` labels the commission-and-financing figure and prints a gross/net/cost-drag line, or says the axis is not measured; the context pack carries `costs_summary` in `validation`; `roles/validator.md` has the quote-the-number rule. Verified: `CostModel.scaled` scales the spread, so the x0 run removes it. Still open: the same rule for `review_spec` (step 8).
+
 **Proposed fix.** Show a visible cost line in `hermes show` and in the context pack: gross return, spread paid, commission and financing, and net, in bp per trade. Add a Validator rule to run the `costs` axis whenever a falsifier or rationale discusses gross against net.
 
 ## 8. Agent sessions are heavy

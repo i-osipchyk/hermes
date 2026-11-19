@@ -539,3 +539,52 @@ def test_correlate_defaults_to_the_newest_run_per_strategy(project, capsys):
 
     assert main(["correlate", *common, "--json"]) == EXIT_OK
     assert len(_json(capsys)["labels"]) == 2
+
+
+def _store_costs_axis(runs, key):
+    axes = [{"axis": "costs", "ran": True, "note": "n", "error": None, "data": {
+        "0.0": {"total_return": 0.10, "num_trades": 40},
+        "1.0": {"total_return": -0.05, "num_trades": 40},
+        "2.0": {"total_return": -0.20, "num_trades": 40}}}]
+    (runs / key / "analysis.json").write_text(json.dumps({"run_key": key, "axes": axes}))
+
+
+def test_show_labels_the_cost_field_and_prints_gross_against_net(project, capsys):
+    common, _, runs = project
+    main(["run", "buyhold", *common, "--json"])
+    key = _json(capsys)["run_key"]
+    _store_costs_axis(runs, key)
+    assert main(["show", key, *common]) == EXIT_OK
+    out = capsys.readouterr().out
+    assert "commission + financing (spread is in the fill prices)" in out
+    assert "gross +25.0 bp/trade" in out and "net -12.5 bp/trade" in out
+    assert "cost drag 37.5 bp/trade" in out
+
+
+def test_show_json_carries_the_costs_summary_when_the_analysis_exists(project, capsys):
+    common, _, runs = project
+    main(["run", "buyhold", *common, "--json"])
+    key = _json(capsys)["run_key"]
+    _store_costs_axis(runs, key)
+    main(["show", key, *common, "--json"])
+    assert _json(capsys)["costs_summary"]["cost_drag_bp_per_trade"] == 37.5
+
+
+def test_show_says_the_costs_axis_is_not_measured_when_there_is_no_analysis(project, capsys):
+    common, _, _ = project
+    main(["run", "buyhold", *common, "--json"])
+    key = _json(capsys)["run_key"]
+    main(["show", key, *common])
+    assert "not measured" in capsys.readouterr().out
+
+
+def test_show_survives_a_costs_axis_with_no_trades(project, capsys):
+    common, _, runs = project
+    main(["run", "buyhold", *common, "--json"])
+    key = _json(capsys)["run_key"]
+    zero = {"total_return": 0.0, "num_trades": 0}
+    (runs / key / "analysis.json").write_text(json.dumps({"run_key": key, "axes": [
+        {"axis": "costs", "ran": True, "note": "", "error": None,
+         "data": {"0.0": zero, "1.0": zero, "2.0": zero}}]}))
+    assert main(["show", key, *common]) == EXIT_OK
+    assert "0 trades" in capsys.readouterr().out

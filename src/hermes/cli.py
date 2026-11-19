@@ -87,6 +87,31 @@ def _metric_lines(m: dict) -> list[str]:
     ]
 
 
+def _stored_costs_summary(ledger: Any, key: str) -> dict:
+    """The run's ``costs`` axis as gross-against-net, from its stored ``analysis.json``; ``{}``
+    when the run has not been analysed or the axis did not run."""
+    from .research.validation_fill import costs_summary
+
+    path = ledger.path / key / "analysis.json"
+    if not path.exists():
+        return {}
+    axes = {a["axis"]: a for a in json.loads(path.read_text()).get("axes", [])}
+    costs = axes.get("costs", {})
+    return costs_summary(costs.get("data", {})) if costs.get("ran") else {}
+
+
+def _costs_summary_line(summary: dict) -> str:
+    if not summary:
+        return ("  gross/net   not measured — `hermes analyze <key> --axes costs` runs it "
+                "(x0, x1, x2 costs)")
+    if not summary["trades"]:
+        return "  gross/net   0 trades, so no per-trade cost"
+    return (f"  gross/net   gross {summary['gross_bp_per_trade']:+.1f} bp/trade, "
+            f"net {summary['net_bp_per_trade']:+.1f} bp/trade, "
+            f"cost drag {summary['cost_drag_bp_per_trade']:.1f} bp/trade "
+            f"({summary['trades']} trades)")
+
+
 def _parse_date(s: str) -> datetime:
     try:
         return datetime.fromisoformat(s).replace(tzinfo=UTC) if len(s) > 10 else \
@@ -602,6 +627,12 @@ def cmd_show(args: argparse.Namespace) -> int:
     if rec.meta.note:
         lines.append(f"why  {rec.meta.note}")
     lines.extend(_metric_lines(rec.metrics))
+    paid = sum(t.get("costs") or 0.0 for t in rec.trades)
+    lines.append(f"  costs       {_fmt(paid)} commission + financing "
+                 "(spread is in the fill prices)")
+    summary = _stored_costs_summary(ledger, rec.key)
+    payload["costs_summary"] = summary
+    lines.append(_costs_summary_line(summary))
     if rec.fail_open_calls:
         lines.append(f"  ⚠️  {rec.fail_open_calls} advisor calls failed open")
     uni = ledger.load_universe_meta(rec.key)

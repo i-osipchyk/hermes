@@ -20,7 +20,7 @@ from .pipeline import ran_variants, variants_without_trades
 from .reads import audit_informed_by
 from .unlock import MAX_NULL_P, MIN_DSR, PASSING_TIERS
 
-REQUIRED_AXES = ("validation", "deflation", "null")
+REQUIRED_AXES = ("validation", "deflation", "null", "costs")
 
 
 def _holdout_state(store: Any, idea_id: str) -> str:
@@ -70,6 +70,27 @@ def unmeasured_required(ledger: Any, run_key: str) -> list[str]:
     return [a for a in REQUIRED_AXES if not axes.get(a, {}).get("ran")]
 
 
+def costs_summary(costs: dict) -> dict:
+    """Gross (x0), net (x1) and doubled-cost (x2) return from the ``costs`` axis data, with the
+    same in bp per trade. ``{}`` when the axis did not run. Computed here, never by the model."""
+    gross, net, heavy = (costs.get(m, {}) for m in ("0.0", "1.0", "2.0"))
+    if net.get("total_return") is None or gross.get("total_return") is None:
+        return {}
+    trades = net.get("num_trades") or 0
+
+    def bp(ret: float | None) -> float | None:
+        return None if ret is None or not trades else round(ret * 1e4 / trades, 2)
+
+    out = {"trades": trades, "gross_return": gross["total_return"],
+           "net_return": net["total_return"], "double_cost_return": heavy.get("total_return"),
+           "gross_bp_per_trade": bp(gross["total_return"]),
+           "net_bp_per_trade": bp(net["total_return"]),
+           "double_cost_bp_per_trade": bp(heavy.get("total_return"))}
+    out["cost_drag_bp_per_trade"] = (None if not trades else
+                                     round(out["gross_bp_per_trade"] - out["net_bp_per_trade"], 2))
+    return out
+
+
 def fill_validation(idea_id: str, *, book: Any, store: Any, ledger: Any, registry: Any,
                     reads: Any) -> Validation:
     idea = book.get(idea_id)
@@ -110,7 +131,8 @@ def fill_validation(idea_id: str, *, book: Any, store: Any, ledger: Any, registr
         evidence_reason=("" if tier in PASSING_TIERS else quality.get("tier_reason")
                          or "the validation axis was not measured"),
         n_eff=float(eff.n_eff), dsr=dsr, null_p=null_p, holdout_state=holdout, axes=pointers,
-        not_measured=not_measured, read_not_declared=list(audit["read_not_declared"]),
+        not_measured=not_measured, costs_summary=costs_summary(data("costs")),
+        read_not_declared=list(audit["read_not_declared"]),
         plan_check=_plan_check(idea.id, plan, ledger, registry))
 
 
