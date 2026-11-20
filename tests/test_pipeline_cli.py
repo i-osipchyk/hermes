@@ -153,3 +153,14 @@ def test_reopen_needs_a_reason_and_works_only_on_a_rejected_idea(lab, capsys):
     idea = _add(lab, capsys)
     code, _, err = _run(lab, capsys, "reopen", idea, "--reason", "new data")
     assert code == EXIT_ERR and "rejected" in err
+
+
+def test_status_shows_how_often_an_idea_tried_to_read_the_holdout(lab, capsys):
+    idea = _add(lab, capsys)
+    log = lab["tmp"] / "ideas" / idea / "violations.jsonl"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text('{"at": "2026-11-19T00:00:00+00:00", "role": "quant", "message": "m"}\n' * 2)
+
+    _, d, _ = _run(lab, capsys, "status")
+
+    assert d["open"][0]["violations"] == 2

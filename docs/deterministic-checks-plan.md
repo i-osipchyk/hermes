@@ -273,6 +273,11 @@ cache directory excluded. After 1a, the sandbox only needs the in-sample files.
 Each role as its own OS user or container with only the idea's files mounted. The cost is putting the
 `claude` subscription login inside that boundary, which is awkward. I would not start here.
 
+**As built (step 7):** 1a and 1b are in, see ADR-0019. The held-out file is
+`.hermes_cache/holdout/...` (a sibling of `bars/`); migration of an already-filled cache runs on the
+next cache read or write after the freeze; `missing_ranges` counts the held-out file as covered;
+the driver parks on `holdout_violation: … n=<count>`.
+
 ### What each step covers
 
 | Route | Today | After 1 | After 2 | After 3 |

@@ -3,7 +3,7 @@
 Status: **agreed design; phases 1 (audit) and 2 (validation hardening) are implemented, the pipeline driver and agents are not** (as of 2026-11-17). Phase 1 is done:
 see [audit-2026-11.md](audit-2026-11.md). This is the document a new session reads first.
 Decisions that are load-bearing have their own ADR: [0012](adr/0012-holdout-enforced-in-the-data-layer.md),
-[0013](adr/0013-trial-clusters-and-deflation.md), [0014](adr/0014-research-pipeline-roles-state-and-approvals.md).
+[0013](adr/0013-trial-clusters-and-deflation.md), [0019](adr/0019-the-holdout-is-not-in-the-normal-cache.md), [0014](adr/0014-research-pipeline-roles-state-and-approvals.md).
 
 ## Goal
 
@@ -46,7 +46,7 @@ the reset.
   stay valid and are backfilled lazily when next touched.
 - Per-idea artifacts live in `research/ideas/<id>/` and are committed like `ideas.json`:
   `spec.json`, `plan.json` (the pre-registered test plan), `trials.json`, `validation.json`,
-  `lessons.json`, `holdout.json`, `reads.jsonl`, and the driver's `data_check.json`,
+  `lessons.json`, `holdout.json`, `reads.jsonl`, `violations.jsonl` (holdout read attempts, ADR-0019), and the driver's `data_check.json`,
   `data_fetch.json` and `data_window.json` (before `quantified`: check, fetch the full history,
   confirm it covers the spec's `window`). Anything an iteration needs to know about what
   was tested must be readable from there.

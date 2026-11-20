@@ -108,6 +108,14 @@ class HoldoutViolation(Exception):
     bypass flag (ADR-0012)."""
 
 
+def holdout_violation(message: str) -> HoldoutViolation:
+    """Build the exception and record the attempt (``violations.jsonl``). Raise the result."""
+    from .violations import record_violation
+
+    record_violation(message)
+    return HoldoutViolation(message)
+
+
 class HoldoutSource(DataSource):
     """Wraps any :class:`DataSource` for research use. A ``history`` request whose ``end``
     passes the instrument's ``holdout_start`` raises :class:`HoldoutViolation`.
@@ -153,7 +161,7 @@ class HoldoutSource(DataSource):
         if held is None:
             return self._inner.history(instrument, timeframe, start, end)
         if end > held:
-            raise HoldoutViolation(
+            raise holdout_violation(
                 f"{instrument.symbol.ticker} {timeframe}: requested data through {end:%Y-%m-%d} "
                 f"but the holdout starts {held:%Y-%m-%d}; research may not read it (ADR-0012)"
             )

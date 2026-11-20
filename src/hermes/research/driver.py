@@ -58,6 +58,7 @@ from .reads import ReadsLog
 from .roles import STEP_ROLE, RoleRunner, RunResult, load_role
 from .trials import TrialRegistry
 from .validation_fill import REQUIRED_AXES, best_candidate, unmeasured_required
+from .violations import ViolationLog
 from .window_check import (
     check_window,
     read_data_window,
@@ -221,7 +222,7 @@ class Driver:
         for warning in getattr(self.runner, "warnings", lambda: [])():
             self._say(idea_id, f"⚠ {warning}", 1)
         for _ in range(limit):
-            over = self._over_budget(idea_id)
+            over = self._holdout_attempts(idea_id) or self._over_budget(idea_id)
             if over is not None:
                 return self._stop(summary, "parked", over.detail, over.approval)
             idea = self.book.get(idea_id)
@@ -635,6 +636,30 @@ class Driver:
                 if row.get("outcome") not in ("transient", "paused"):
                     steps += 1                                   # a wait is not a step
         return steps, tokens
+
+    def _holdout_attempts(self, idea_id: str) -> RunSummary | None:
+        """A read of held-out data that went through Hermes code (``violations.jsonl``) stops the
+        idea for the owner, rather than leaving the agent to try another route. Each approval
+        covers the attempts logged when it was raised (the ``n=`` in its question); a later
+        attempt parks the idea again."""
+        log = ViolationLog(self.cfg.ideas_dir)
+        attempts = log.count(idea_id)
+        if attempts == 0 or self.book.get(idea_id).status == "awaiting_approval":
+            return None
+        covered = max((int(a.question.rsplit("n=", 1)[1])
+                       for a in self.approvals.all(idea=idea_id)
+                       if a.question.startswith("holdout_violation")), default=0)
+        if attempts <= covered:
+            return None
+        with role_env("driver", idea_id):
+            a = self.approvals.park(
+                idea_id, "other",
+                f"holdout_violation: attempts to read held-out data, n={attempts}",
+                "read violations.jsonl: if it was an accident, approve to carry on; "
+                "if the agent is working around the holdout, deny to park the idea",
+                evidence=[str(log.path(idea_id))])
+        self._say(idea_id, f"■ {a.question}", 1)
+        return RunSummary(idea_id, "parked", detail=f"approval {a.id}: {a.question}", approval=a.id)
 
     def _over_budget(self, idea_id: str) -> RunSummary | None:
         """``max_idea_steps`` and ``max_idea_tokens`` bound one idea across every invocation. A

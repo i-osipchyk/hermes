@@ -148,6 +148,7 @@ atomic write (temp file then rename), strict JSON.
 | `data_check.json`, `data_fetch.json`, `data_window.json` | driver | the data check, the full-history fetch (first bar, last bar, bar count, holdout start per row) and the window check (`ok` / `spec_mismatch` / `too_short`, with problems). Each records the instruments and timeframes it was computed for and is ignored when the spec changes them |
 | `lessons.json` | Researcher (reflection) | what was tested (cluster ids, run keys), outcome, `failure`, what would change my mind, `next_hypotheses [{title, hypothesis, informed_by}]`, infra gaps, surprises |
 | `reads.jsonl` | CLI | the reads log (step 5) |
+| `violations.jsonl` | library | attempts to read held-out data (ADR-0019) |
 
 Rules:
 - **Role permissions.** `ArtifactStore.write(idea, name, data, role=…)` checks the role against the

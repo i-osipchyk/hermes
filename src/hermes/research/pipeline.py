@@ -19,6 +19,7 @@ from .data_fetch import fetched, read_data_fetch
 from .dev_flow import read_extensions
 from .ideas import lacks_source_link
 from .thesis import DEFAULT_THESIS_PATH, due
+from .violations import ViolationLog
 from .window_check import read_data_window, window_current
 
 
@@ -186,7 +187,8 @@ def status_report(book: Any, store: Any, approvals: Any, ledger: Any,
                           strategies_dir=strategies_dir, approvals=approvals)
         if act is not None:
             open_rows.append({"idea": idea.id, "title": idea.title, "status": idea.status,
-                              "next_action": act.to_dict()})
+                              "next_action": act.to_dict(),
+                              "violations": ViolationLog(store.root).count(idea.id)})
     return {
         "by_status": book.pipeline(),
         "pending_approvals": [

@@ -42,18 +42,18 @@ def _check_research_read(instrument: Instrument, timeframe: Timeframe, end: date
     parquet files directly — the honest limit of ADR-0012."""
     if os.environ.get("HERMES_RESEARCH") != "1" or _guard_suspended.get():
         return
-    from ..research.holdout import HoldoutPolicy, HoldoutViolation  # lazy: research imports data
+    from ..research.holdout import HoldoutPolicy, holdout_violation  # lazy: research imports data
 
     sym = instrument.symbol
     frozen, held = HoldoutPolicy().frozen(sym.source, sym.ticker, timeframe)
     where = f"{sym.source}/{sym.ticker} {timeframe}"
     if not frozen:
-        raise HoldoutViolation(
+        raise holdout_violation(
             f"{where}: the holdout is not frozen yet, so a direct cache read cannot be checked "
             "against it (HERMES_RESEARCH=1). Run `hermes run` on it first, which freezes it "
             "(ADR-0012)")
     if held is not None and end > held:
-        raise HoldoutViolation(
+        raise holdout_violation(
             f"{where}: requested bars through {end:%Y-%m-%d} but the holdout starts "
             f"{held:%Y-%m-%d}; research may not read them, not even from the cache (ADR-0012)")
 
@@ -102,6 +102,17 @@ class BarCache:
         sym = instrument.symbol
         return self.root / sym.source / f"{sym.ticker}_{timeframe}.parquet"
 
+    def _holdout_path(self, instrument: Instrument, timeframe: Timeframe) -> Path:
+        """Held-out bars live beside the cache, not in it (ADR-0012 enforcement by absence)."""
+        sym = instrument.symbol
+        return self.root.parent / "holdout" / sym.source / f"{sym.ticker}_{timeframe}.parquet"
+
+    def _holdout_start(self, instrument: Instrument, timeframe: Timeframe) -> datetime | None:
+        from ..research.holdout import HoldoutPolicy  # lazy: research imports data
+
+        sym = instrument.symbol
+        return HoldoutPolicy().frozen(sym.source, sym.ticker, timeframe)[1]
+
     def _nodata_path(self, instrument: Instrument, timeframe: Timeframe) -> Path:
         sym = instrument.symbol
         return self.root / sym.source / f"{sym.ticker}_{timeframe}.nodata"
@@ -149,19 +160,43 @@ class BarCache:
             tmp.write_text(json.dumps(merged))
             tmp.rename(path)
 
-    def _load(self, instrument: Instrument, timeframe: Timeframe):
+    def _migrate_held_out(self, instrument: Instrument, timeframe: Timeframe) -> None:
+        """A holdout frozen after the cache was filled: move its bars out of the normal file."""
         import pandas as pd
 
+        held = self._holdout_start(instrument, timeframe)
         path = self._path(instrument, timeframe)
-        if not path.exists():
+        if held is None or not path.exists():
+            return
+        cut = _epoch(held)
+        with _exclusive_lock(path.with_suffix(".lock")):
+            df = pd.read_parquet(path)
+            moving = df[df["ts"] >= cut]
+            if moving.empty:
+                return
+            self._merge_write_locked(self._holdout_path(instrument, timeframe), moving)
+            tmp = path.with_suffix(".parquet.tmp")
+            df[df["ts"] < cut].to_parquet(tmp, index=False)
+            tmp.rename(path)
+
+    def _load(self, instrument: Instrument, timeframe: Timeframe, *, with_held_out: bool = False):
+        import pandas as pd
+
+        self._migrate_held_out(instrument, timeframe)
+        paths = [self._path(instrument, timeframe)]
+        if with_held_out:
+            paths.append(self._holdout_path(instrument, timeframe))
+        frames = [pd.read_parquet(p) for p in paths if p.exists()]
+        frames = [f for f in frames if not f.empty]
+        if not frames:
             return pd.DataFrame(columns=_COLUMNS)
-        return pd.read_parquet(path)
+        return pd.concat(frames, ignore_index=True) if len(frames) > 1 else frames[0]
 
     def read(
         self, instrument: Instrument, timeframe: Timeframe, start: datetime, end: datetime
     ) -> list[Bar]:
         _check_research_read(instrument, timeframe, end)
-        df = self._load(instrument, timeframe)
+        df = self._load(instrument, timeframe, with_held_out=_guard_suspended.get())
         if df.empty:
             return []
         s, e = _epoch(start), _epoch(end)
@@ -192,7 +227,8 @@ class BarCache:
         silently returned a sparse slice instead of the full requested range,
         with no error or warning.
         """
-        df = self._load(instrument, timeframe)
+        # coverage only, no bars returned: the held-out file counts so it is never refetched
+        df = self._load(instrument, timeframe, with_held_out=True)
         tf_seconds = timeframe.seconds if hasattr(timeframe, "seconds") else 86_400
         if df.empty:
             gaps = [(start, end)]
@@ -230,24 +266,38 @@ class BarCache:
                 "volume": [b.volume for b in bars],
             }
         )
-        path = self._path(instrument, timeframe)
+        held = self._holdout_start(instrument, timeframe)
+        if held is not None:
+            cut = _epoch(held)
+            self._merge_write(self._holdout_path(instrument, timeframe), new[new["ts"] >= cut])
+            new = new[new["ts"] < cut]
+        self._merge_write(self._path(instrument, timeframe), new)
+
+    @staticmethod
+    def _merge_write(path: Path, new) -> None:
+        if new.empty:
+            return
         path.parent.mkdir(parents=True, exist_ok=True)
         # Exclusive lock prevents concurrent processes from interleaving their
         # read-modify-write cycles.  Atomic rename ensures readers never see a
         # partially-written file.
-        lock_path = path.with_suffix(".lock")
-        with _exclusive_lock(lock_path):
-            existing = self._load(instrument, timeframe)
-            # Concatenating an all-empty frame is deprecated in pandas and changes
-            # the result dtypes; skip it when there is nothing on disk yet.
-            frames = [f for f in (existing, new) if not f.empty]
-            merged = (
-                pd.concat(frames, ignore_index=True) if len(frames) > 1 else frames[0]
-            )
-            merged = merged.drop_duplicates(subset="ts", keep="last").sort_values("ts")
-            tmp = path.with_suffix(".parquet.tmp")
-            merged.to_parquet(tmp, index=False)
-            tmp.rename(path)
+        with _exclusive_lock(path.with_suffix(".lock")):
+            BarCache._merge_write_locked(path, new)
+
+    @staticmethod
+    def _merge_write_locked(path: Path, new) -> None:
+        import pandas as pd
+
+        path.parent.mkdir(parents=True, exist_ok=True)
+        existing = pd.read_parquet(path) if path.exists() else pd.DataFrame(columns=_COLUMNS)
+        # Concatenating an all-empty frame is deprecated in pandas and changes
+        # the result dtypes; skip it when there is nothing on disk yet.
+        frames = [f for f in (existing, new) if not f.empty]
+        merged = pd.concat(frames, ignore_index=True) if len(frames) > 1 else frames[0]
+        merged = merged.drop_duplicates(subset="ts", keep="last").sort_values("ts")
+        tmp = path.with_suffix(".parquet.tmp")
+        merged.to_parquet(tmp, index=False)
+        tmp.rename(path)
 
 
 @contextlib.contextmanager

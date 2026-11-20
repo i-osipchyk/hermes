@@ -1355,7 +1355,9 @@ def cmd_pipeline(args: argparse.Namespace) -> int:
             for row in rep["open"]:
                 n = row["next_action"]
                 lines.append(f"  {row['idea']}  [{row['status']}] {row['title'][:50]}  →  "
-                             f"{n['role']}: {n['step']}")
+                             f"{n['role']}: {n['step']}"
+                             + (f"  ⚠ {row['violations']} holdout read attempt(s)"
+                                if row["violations"] else ""))
             _emit(rep, args.json, lines)
             return EXIT_OK
 

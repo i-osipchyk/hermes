@@ -124,6 +124,8 @@ The boundaries between roles are tool allow and deny lists, environment variable
 
 **Why it matters.** The holdout is the pipeline's most protected asset, and its enforcement ends where the agent's shell begins. The risk today is an agent finding a shortcut, not malice, but the same gap covers both.
 
+**Status.** Step 1a and 1b built (step 7; ADR-0019): the held-out bars are stored outside the normal cache file, and a `HoldoutViolation` is logged to `violations.jsonl`, shown in `pipeline status`, and parks the idea. 1c (the strategy scan) came with step 6. Not done: moving the bars at the moment of the freeze (it happens on the next cache access), steps 2 and 3, and 1d.
+
 **Proposed fix.** Decide how far to go. Cheap steps: strip the `validation` section from the Quant's context, and log every read of the holdout window to `reads.jsonl` with an alarm. A real boundary needs the roles run as separate OS users or in containers with only the idea's files mounted. That is a larger change and is worth taking only if ideas will run unattended.
 
 ## 10. Agents write artifacts through a shell heredoc
