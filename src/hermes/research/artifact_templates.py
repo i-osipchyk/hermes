@@ -141,6 +141,27 @@ _JSON: dict[str, str] = {
   "reviewer": "validator"
 }
 ''',
+    "spec_review": '''\
+{
+  "approved": false,
+  "objections": [
+    "spec field — what the idea says, what the spec says (empty when approving)"
+  ],
+  "reviewer": "validator"
+}
+''',
+    "lessons_review": '''\
+{
+  "approved": false,
+  "objections": [
+    "the claim in lessons.json, and the correct figure (empty when approving)"
+  ],
+  "children": [
+    {"title": "a next_hypotheses title", "decision": "keep", "reason": "why"}
+  ],
+  "reviewer": "validator"
+}
+''',
     "code_review": '''\
 {
   "strategy": "the strategy file stem (omit for the idea's own)",

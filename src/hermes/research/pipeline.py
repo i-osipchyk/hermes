@@ -18,6 +18,8 @@ from .data_check import matches_spec, read_data_check
 from .data_fetch import fetched, read_data_fetch
 from .dev_flow import read_extensions
 from .ideas import lacks_source_link
+from .lessons_review import lessons_state
+from .spec_review import spec_state
 from .thesis import DEFAULT_THESIS_PATH, due
 from .violations import ViolationLog
 from .window_check import read_data_window, window_current
@@ -97,6 +99,12 @@ def next_action(idea: Any, store: Any, *, ran_variants: set[str] | None = None,
                           ("data_window.json",))
         if window and window["verdict"] == "spec_mismatch":
             return Action("researcher", "write_spec", ("data_window.json",), ("spec.json",))
+        reviewed = spec_state(spec, store, idea.id)
+        if reviewed == "objected":
+            return Action("researcher", "write_spec", ("spec_review.json",), ("spec.json",))
+        if reviewed == "pending":
+            return Action("validator", "review_spec", ("spec.json", "data_window.json"),
+                          ("spec_review.json",))
         return Action("researcher", "mark_quantified", ("spec.json",), ())
     if s in ("quantified", "coded"):
         if plan is None or _sent_back(plan):
@@ -143,6 +151,12 @@ def next_action(idea: Any, store: Any, *, ran_variants: set[str] | None = None,
     if s in ("validated", "rejected"):
         if lessons is None:
             return Action("researcher", "reflect", (), ("lessons.json",))
+        reviewed = lessons_state(lessons, store, idea.id)    # read against the numbers first
+        if reviewed == "objected":
+            return Action("researcher", "reflect", ("lessons_review.json",), ("lessons.json",))
+        if reviewed == "pending":
+            return Action("validator", "review_lessons", ("lessons.json", "validation.json"),
+                          ("lessons_review.json",))
         if read_children(store.root, idea.id) is None:       # what it proposed becomes backlog
             return Action("driver", "spawn_children", ("lessons.json",), ("children.json",))
         if s == "validated" and not _forward_declined(approvals, idea.id):

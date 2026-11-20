@@ -159,3 +159,19 @@ def test_a_decided_idea_spawns_once_and_then_the_pipeline_moves_on(proj):
 
     proj.driver.run(idea)                                      # resume: nothing is spawned twice
     assert len([i for i in proj.book.all() if i.parent == idea]) == 2
+
+
+def test_a_title_the_validator_dropped_is_skipped_with_its_reason_and_an_undecided_one_is_kept(
+        proj):
+    from hermes.research.lessons_review import record_lessons_review
+    parent = _decided(proj, H)
+    record_lessons_review(proj.store, parent, approved=True, objections=[], reviewer="v",
+                          children=[{"title": H[0]["title"], "decision": "drop",
+                                     "reason": "gross edge is below the round-trip cost"}])
+
+    out = spawn_children(parent, book=proj.book, store=proj.store)
+
+    assert [r["title"] for r in out["spawned"]] == [H[1]["title"]]
+    assert out["skipped"] == [{"title": H[0]["title"], "reason":
+                               "screened out by the Validator: gross edge is below the "
+                               "round-trip cost"}]

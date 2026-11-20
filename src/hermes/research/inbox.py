@@ -27,6 +27,8 @@ _TABLE: dict[tuple[str, str], InboxSpec] = {
     ("quant", "write_plan"): InboxSpec("plan.json", "plan"),
     ("quant", "amend_plan"): InboxSpec("plan.json", "plan"),
     ("validator", "review_plan"): InboxSpec("plan_review.json", "plan_review"),
+    ("validator", "review_spec"): InboxSpec("spec_review.json", "spec_review"),
+    ("validator", "review_lessons"): InboxSpec("lessons_review.json", "lessons_review"),
     ("validator", "review_code"): InboxSpec("code_review.json", "code_review"),
     ("validator", "validate"): InboxSpec("validation.json", "validation"),
 }
@@ -147,6 +149,39 @@ def _plan_review(idea_id: str, data: dict, role: str, step: str, c: Context) -> 
     return []
 
 
+def _spec_review(idea_id: str, data: dict, role: str, step: str, c: Context) -> list[str]:
+    """``{approved, objections, reviewer}``: the spec as it is right now."""
+    from .spec_review import record_spec_review
+
+    approved = data.get("approved")
+    if not isinstance(approved, bool):
+        return ["approved must be true or false"]
+    try:
+        record_spec_review(c.store, idea_id, approved=approved,
+                           objections=list(data.get("objections") or []),
+                           reviewer=str(data.get("reviewer") or role), role=role)
+    except (ValueError, PermissionError) as e:
+        return [str(e)]
+    return []
+
+
+def _lessons_review(idea_id: str, data: dict, role: str, step: str, c: Context) -> list[str]:
+    """``{approved, objections, children, reviewer}``: the lessons as they are right now."""
+    from .lessons_review import record_lessons_review
+
+    approved = data.get("approved")
+    if not isinstance(approved, bool):
+        return ["approved must be true or false"]
+    try:
+        record_lessons_review(c.store, idea_id, approved=approved,
+                              objections=list(data.get("objections") or []),
+                              children=list(data.get("children") or []),
+                              reviewer=str(data.get("reviewer") or role), role=role)
+    except (ValueError, PermissionError) as e:
+        return [str(e)]
+    return []
+
+
 def _code_review(idea_id: str, data: dict, role: str, step: str, c: Context) -> list[str]:
     """``{strategy, approved, objections, reviewer}``: one file, as it is right now."""
     from .code_review import record_review
@@ -184,7 +219,9 @@ def _write(c: Context, idea_id: str, name: str, art: Any, role: str) -> list[str
 
 
 _HANDLERS = {"spec": _spec, "plan": _plan, "plan_review": _plan_review,
-             "code_review": _code_review, "lessons": _lessons, "validation": _validation}
+             "spec_review": _spec_review, "lessons_review": _lessons_review,
+             "code_review": _code_review, "lessons": _lessons,
+             "validation": _validation}
 
 
 def commit(role: str, step: str, idea_id: str, file_path: Path | str, *, ctx: Context) -> list[str]:

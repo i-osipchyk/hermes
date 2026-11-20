@@ -13,6 +13,7 @@ from hermes.research.artifacts import ArtifactStore, Lessons, Validation
 from hermes.research.code_review import record_review
 from hermes.research.ideas import IdeaBook, IllegalTransition
 from hermes.research.ledger import RunLedger
+from hermes.research.lessons_review import record_lessons_review
 from hermes.research.lookahead_check import LookaheadResult, record_lookahead
 from hermes.research.pipeline import Action, next_action, status_report
 from hermes.research.thesis import HEADINGS, Thesis, due, ensure_template, read_thesis
@@ -70,7 +71,7 @@ def test_a_raw_idea_needs_a_spec_then_data_then_the_full_fetch_then_the_window_c
     _put(store, idea, "data_fetch.json", rows=[], **_SEEN)
     assert _act(idea, store) == ("driver", "check_window")
     _put(store, idea, "data_window.json", verdict="ok", problems=[], window=_WINDOW, **_SEEN)
-    assert _act(idea, store) == ("researcher", "mark_quantified")
+    assert _act(idea, store) == ("validator", "review_spec")
 
 
 def test_results_for_other_instruments_than_the_spec_names_are_not_trusted(book, store):
@@ -182,12 +183,15 @@ def test_blocked_and_decided_ideas(book, store):
     rejected = _at(book, "rejected")
     assert _act(rejected, store) == ("researcher", "reflect")
     store.write(rejected.id, "lessons", Lessons(outcome="x"), role="researcher")
+    assert _act(rejected, store) == ("validator", "review_lessons")    # read before it seeds
+    record_lessons_review(store, rejected.id, approved=True, objections=[], reviewer="v")
     assert _act(rejected, store) == ("driver", "spawn_children")       # what it proposed -> backlog
     _children_done(store, rejected.id)
     assert _act(rejected, store) is None
     validated = _at(book, "validated")
     assert _act(validated, store) == ("researcher", "reflect")
     store.write(validated.id, "lessons", Lessons(outcome="x"), role="researcher")
+    record_lessons_review(store, validated.id, approved=True, objections=[], reviewer="v")
     assert _act(validated, store) == ("driver", "spawn_children")
     _children_done(store, validated.id)
     assert _act(validated, store) == ("driver", "request_forward_test")
@@ -289,3 +293,75 @@ def test_the_status_report_gathers_the_queue(tmp_path, book, store):
     assert report["thesis_due"] is False
     steps = {n["idea"]: n["next_action"]["step"] for n in report["open"]}
     assert steps[waiting.id] == "answer_approval" and "write_spec" in steps.values()
+
+
+# --- review_spec (workflow-review step 8) -----------------------------------------
+
+
+def _spec_checked(book, store):
+    """A raw idea whose spec has passed every deterministic check."""
+    from hermes.research.spec_review import record_spec_review  # noqa: F401
+    idea = _at(book, "raw")
+    store.write(idea.id, "spec", good_spec(), role="researcher")
+    _put(store, idea, "data_check.json", verdict="ok", rows=[], **_SEEN)
+    _put(store, idea, "data_fetch.json", rows=[], **_SEEN)
+    _put(store, idea, "data_window.json", verdict="ok", problems=[], window=_WINDOW, **_SEEN)
+    return idea
+
+
+def test_a_checked_spec_is_read_by_the_validator_before_the_idea_is_quantified(book, store):
+    idea = _spec_checked(book, store)
+    assert _act(idea, store) == ("validator", "review_spec")
+
+
+def test_an_approved_spec_goes_on_to_mark_quantified(book, store):
+    from hermes.research.spec_review import record_spec_review
+    idea = _spec_checked(book, store)
+    record_spec_review(store, idea.id, approved=True, objections=[], reviewer="v")
+    assert _act(idea, store) == ("researcher", "mark_quantified")
+
+
+def test_an_objection_sends_the_spec_back_and_a_rule_edit_makes_it_pending_again(book, store):
+    from hermes.research.spec_review import record_spec_review
+    idea = _spec_checked(book, store)
+    record_spec_review(store, idea.id, approved=False, objections=["exit not in the idea"],
+                       reviewer="v")
+    assert _act(idea, store) == ("researcher", "write_spec")
+    store.write(idea.id, "spec", good_spec(falsifier="no net excess return in 2012-2018"),
+                role="researcher")
+    assert _act(idea, store) == ("validator", "review_spec")
+
+
+def test_editing_strategy_path_does_not_unreview_the_spec(book, store):
+    from hermes.research.spec_review import record_spec_review
+    idea = _spec_checked(book, store)
+    record_spec_review(store, idea.id, approved=True, objections=[], reviewer="v")
+    store.write(idea.id, "spec", good_spec(strategy_path="strategies/x/y.py"), role="researcher")
+    assert _act(idea, store) == ("researcher", "mark_quantified")
+
+
+# --- review_lessons (workflow-review step 9) --------------------------------------
+
+
+def test_lessons_are_read_by_the_validator_before_children_are_spawned(book, store):
+    idea = _at(book, "rejected")
+    store.write(idea.id, "lessons", Lessons(outcome="spread explains the loss"), role="researcher")
+    assert _act(idea, store) == ("validator", "review_lessons")
+
+
+def test_an_objection_sends_the_lessons_back_and_a_rewrite_is_read_again(book, store):
+    idea = _at(book, "rejected")
+    store.write(idea.id, "lessons", Lessons(outcome="spread explains the loss"), role="researcher")
+    record_lessons_review(store, idea.id, approved=False, reviewer="v",
+                          objections=["the spread is half the loss, not all of it"])
+    assert _act(idea, store) == ("researcher", "reflect")
+    store.write(idea.id, "lessons", Lessons(outcome="spread explains half the loss"),
+                role="researcher")
+    assert _act(idea, store) == ("validator", "review_lessons")
+
+
+def test_a_reflection_written_before_the_review_existed_is_reviewed_once_not_skipped(book, store):
+    idea = _at(book, "validated")
+    store.write(idea.id, "lessons", Lessons(outcome="x"), role="researcher")
+    assert store.read(idea.id, "lessons_review") is None
+    assert _act(idea, store) == ("validator", "review_lessons")

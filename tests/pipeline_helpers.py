@@ -11,6 +11,8 @@ from hermes.research.artifacts import Lessons, Validation
 from hermes.research.data_check import DataCheck, DataRow
 from hermes.research.driver import Driver, DriverConfig, ScriptedRunner, role_env
 from hermes.research.ledger import RunLedger, RunMeta
+from hermes.research.lessons_review import record_lessons_review
+from hermes.research.spec_review import record_spec_review
 from tests.artifact_helpers import good_plan, good_spec
 
 T0 = datetime(2023, 1, 2, tzinfo=UTC)
@@ -73,6 +75,10 @@ class Project:
                 lambda i, p: self.store.approve_plan(i, reviewer="v"),
             ("quant", "write_strategy"): self._write_strategy,
             ("validator", "review_code"): self._review_code,
+            ("validator", "review_lessons"): lambda i, p: record_lessons_review(
+                self.store, i, approved=True, objections=[], reviewer="v"),
+            ("validator", "review_spec"): lambda i, p: record_spec_review(
+                self.store, i, approved=True, objections=[], reviewer="v"),
             ("quant", "run_variants"): self._run_variants,
             ("validator", "validate"): lambda i, p: self.store.write(i, "validation", Validation(
                 verdict=self.recommendation, rationale="the gate reads as recommended",

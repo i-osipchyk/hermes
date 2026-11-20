@@ -81,6 +81,7 @@ def test_a_role_with_no_inbox_step_may_write_nothing(lab, capsys, monkeypatch):
     ("quant", "write_plan", "plan.json"),
     ("quant", "amend_plan", "plan.json"),
     ("validator", "review_plan", "plan_review.json"),
+    ("validator", "review_spec", "spec_review.json"),
     ("validator", "review_code", "code_review.json"),
     ("validator", "validate", "validation.json"),
 ])
@@ -329,3 +330,16 @@ def test_a_bad_code_review_is_refused_and_records_nothing(lab, capsys, monkeypat
     code, err, path = _review_code(lab, capsys, monkeypatch, body)
     assert code == 2 and needle in err and path.exists()
     assert lab["store"].read(lab["id"], "code_review") is None
+
+
+def test_a_spec_review_is_recorded_against_the_specs_rule_hash(lab, capsys, monkeypatch):
+    from tests.artifact_helpers import good_spec
+    lab["store"].write(lab["id"], "spec", good_spec(), role="researcher")
+    path = lab["ideas"] / lab["id"] / "inbox" / "spec_review.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"approved": False, "objections": ["exit is not in the idea"]}))
+    code, _ = _hook(lab, capsys, monkeypatch, "post", path, role="validator",
+                    step="review_spec", idea=lab["id"])
+    review = lab["store"].read(lab["id"], "spec_review").reviews[0]
+    assert code == 0 and not path.exists()
+    assert review["objections"] == ["exit is not in the idea"] and len(review["spec_hash"]) == 16

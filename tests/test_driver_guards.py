@@ -6,7 +6,7 @@ import pytest
 
 from hermes.research.artifacts import ArtifactPermission, Validation
 from hermes.research.driver import role_env
-from tests.artifact_helpers import good_plan
+from tests.artifact_helpers import good_plan, good_spec
 from tests.pipeline_helpers import Project
 
 
@@ -27,7 +27,7 @@ def test_a_quant_cannot_write_the_validators_file(proj):
         proj.store.write(i, "plan", good_plan())
 
     proj.runner.scripts[("quant", "write_plan")] = greedy
-    proj.driver.run(idea, max_steps=6)
+    proj.driver.run(idea, max_steps=7)
 
     assert "quant" in seen["error"] and proj.store.read(idea, "validation") is None
 
@@ -61,7 +61,8 @@ def test_a_plan_on_one_axis_is_refused_before_the_validator_sees_it(proj):
     summary = proj.driver.run(idea)
 
     assert summary.stopped == "stalled"
-    assert not [c for c in proj.runner.calls if c["role"] == "validator"]
+    assert not [c for c in proj.runner.calls
+                if c["role"] == "validator" and c["step"] != "review_spec"]
     retry_prompt = [c for c in proj.runner.calls if c["step"] == "write_plan"][1]["prompt"]
     assert "same axis" in retry_prompt
 
@@ -84,7 +85,8 @@ def test_a_plan_the_validator_sends_back_goes_to_the_quant_again(proj):
     proj.driver.run(idea, until="write_strategy")
 
     steps = [c["step"] for c in proj.runner.calls]
-    assert steps[:5] == ["write_spec", "write_plan", "review_plan", "write_plan", "review_plan"]
+    assert steps[:6] == ["write_spec", "review_spec", "write_plan", "review_plan", "write_plan",
+                         "review_plan"]
     assert proj.store.read(idea, "plan").locked_hash
 
 
@@ -119,3 +121,66 @@ def test_a_continue_verdict_amends_the_plan_and_the_old_verdict_is_archived(proj
     assert steps.index("amend_plan") < len(steps) - steps[::-1].index("review_plan") - 1 + 1
     assert proj.book.get(idea).status == "rejected"
     assert proj.store.path(idea, "validation").with_name("validation.round1.json").exists()
+
+
+def test_a_spec_the_validator_objects_to_goes_back_to_the_researcher_then_on(proj):
+    from hermes.research.spec_review import record_spec_review
+    idea = proj.idea()
+    reviews = []
+
+    def review(i, p):
+        reviews.append(1)
+        if len(reviews) == 1:
+            record_spec_review(proj.store, i, approved=False, objections=["exit is not in the idea"],
+                               reviewer="v")
+        else:
+            record_spec_review(proj.store, i, approved=True, objections=[], reviewer="v")
+
+    def rewrite(i, p):
+        n = len([c for c in proj.runner.calls if c["step"] == "write_spec"])
+        proj.store.write(i, "spec", good_spec(falsifier=f"no net excess return, take {n}"))
+
+    proj.runner.scripts[("validator", "review_spec")] = review
+    proj.runner.scripts[("researcher", "write_spec")] = rewrite
+    proj.driver.run(idea, until="write_plan")
+
+    steps = [c["step"] for c in proj.runner.calls]
+    assert steps[:4] == ["write_spec", "review_spec", "write_spec", "review_spec"]
+    assert "exit is not in the idea" in proj.runner.calls[2]["prompt"]
+
+
+def test_two_rewrites_after_spec_objections_then_an_approval_is_parked_not_a_third(proj):
+    from hermes.research.spec_review import record_spec_review
+    idea = proj.idea()
+
+    proj.runner.scripts[("validator", "review_spec")] = lambda i, p: record_spec_review(
+        proj.store, i, approved=False, objections=["still wrong"], reviewer="v")
+    proj.runner.scripts[("researcher", "write_spec")] = lambda i, p: proj.store.write(
+        i, "spec", good_spec(falsifier=f"take {len(proj.runner.calls)}"))
+
+    summary = proj.driver.run(idea)
+
+    assert summary.stopped == "stalled"
+    assert [c["step"] for c in proj.runner.calls].count("write_spec") == 3
+    assert proj.approvals.all(idea=idea, pending_only=True)
+
+
+def test_lessons_the_validator_objects_to_are_rewritten_once_then_an_approval_is_parked(proj):
+    from hermes.research.artifacts import Lessons
+    from hermes.research.lessons_review import record_lessons_review
+    idea = proj.idea()
+
+    proj.runner.scripts[("researcher", "reflect")] = lambda i, p: proj.store.write(
+        i, "lessons", Lessons(outcome=f"take {len(proj.runner.calls)}",
+                              tested={"clusters": ["c1"]},
+                              failure={"kind": "no_edge", "assumption": "x"},
+                              would_change_my_mind="a net edge"))
+    proj.runner.scripts[("validator", "review_lessons")] = lambda i, p: record_lessons_review(
+        proj.store, i, approved=False, objections=["the spread is half the loss"], reviewer="v")
+
+    summary = proj.driver.run(idea)
+
+    assert summary.stopped == "stalled"
+    calls = [c["step"] for c in proj.runner.calls]
+    assert calls.count("reflect") == 2 and calls.count("review_lessons") == 2
+    assert not [i for i in proj.book.all() if i.parent == idea]      # nothing seeded

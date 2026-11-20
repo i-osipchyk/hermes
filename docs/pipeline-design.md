@@ -87,7 +87,11 @@ the loop stopped on a rule before diagnosing, and it never dug into trade-level 
 - The Strategist runs after every 5 processed ideas, when the queue is empty, and on demand. It
   reads results and lessons, rewrites `research/thesis.md`, and proposes hypotheses that enter the
   backlog with `informed_by` set. Manual priority from the owner always goes first.
-- Reflection writes `lessons.json` and may add child ideas, deduped against rejected ones; children
+- The spec is read by the Validator against the idea before `quantified` (`review_spec`), and the
+  lessons are read against the numbers before children are queued (`review_lessons`). Each is an
+  append-only log keyed by a hash Hermes computes (`reviews.py`), so an edit is read again.
+- Reflection writes `lessons.json` and may add child ideas, deduped against rejected ones, minus
+  those the Validator dropped with a reason; children
   inherit `parent` and `informed_by`, so deflation counts the parent's trials automatically.
 - The thesis file is what an agent reads at session start, not all idea records. No database or
   vector store: at this size JSON plus `hermes runs --note-contains` is enough.

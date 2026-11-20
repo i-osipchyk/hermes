@@ -34,6 +34,8 @@ def build_context(idea_id: str, *, book: Any, store: Any, ledger: Any, registry:
     validation = store.read(idea.id, "validation")
     code_review = store.read(idea.id, "code_review")
     plan_review = store.read(idea.id, "plan_review")
+    spec_review = store.read(idea.id, "spec_review")
+    lessons_review = store.read(idea.id, "lessons_review")
     code_state_section = None
     if strategies_dir is not None and idea.strategy:
         from .code_review import code_state
@@ -95,6 +97,8 @@ def build_context(idea_id: str, *, book: Any, store: Any, ledger: Any, registry:
         "data": read_data_check(store.root, idea.id),
         "plan": plan_section,
         "plan_reviews": plan_review.reviews if plan_review else [],
+        "spec_reviews": spec_review.reviews if spec_review else [],
+        "lessons_reviews": lessons_review.reviews if lessons_review else [],
         "code_review": asdict(code_review) if code_review else None,
         "code_state": code_state_section,
         "lookahead": lookahead_section,

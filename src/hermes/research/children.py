@@ -33,14 +33,29 @@ def read_children(ideas_dir: Path | str, idea_id: str) -> dict | None:
     return json.loads(path.read_text()) if path.exists() else None
 
 
+def _validator_drops(store: Any, idea_id: str, lessons: Any) -> dict[str, str]:
+    """Titles the approved review of these exact lessons dropped, with its reason. A title with
+    no decision (or no review at all) is kept, so an old review cannot silently drop children."""
+    from .lessons_review import approved_review
+
+    review = approved_review(store, idea_id, lessons) if lessons else None
+    return {str(c.get("title", "")).strip(): str(c.get("reason", "")).strip()
+            for c in (review or {}).get("children", []) if c.get("decision") == "drop"}
+
+
 def spawn_children(idea_id: str, *, book: Any, store: Any, cap: int = MAX_CHILDREN) -> dict:
     idea = book.get(idea_id)
     lessons = store.read(idea.id, "lessons")
     hypotheses = list(lessons.next_hypotheses) if lessons else []
     spawned: list[dict] = []
     skipped: list[dict] = []
+    dropped_by_validator = _validator_drops(store, idea.id, lessons)
     for h in hypotheses:
         title, claim = str(h.get("title", "")).strip(), str(h.get("hypothesis", "")).strip()
+        if title in dropped_by_validator:
+            skipped.append({"title": title, "reason":
+                            f"screened out by the Validator: {dropped_by_validator[title]}"})
+            continue
         if len(spawned) >= cap:
             skipped.append({"title": title, "reason": f"over the cap of {cap} children per idea"})
             continue

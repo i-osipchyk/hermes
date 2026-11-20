@@ -152,7 +152,11 @@ illegal edge raises, and there is no `--force`.
 - `quantified` needs a valid `spec.json` (with a `window`) and the data steps behind it: the driver runs
   `check_data`, then `fetch_data` (the whole history, which freezes the holdout), then `check_window`.
   A window the data cannot cover goes back to the Researcher; a history too short for a holdout
-  rejects the idea (`data_limit`) before a Quant is spent; `testing` needs a `plan.json` the Validator has
+  rejects the idea (`data_limit`) before a Quant is spent. Then the Validator reads the spec against
+  the idea (`review_spec`, `spec_review.json`): an objection sends it back to `write_spec`, and
+  after two rewrites the driver parks an approval. After a verdict, `review_lessons` checks
+  `lessons.json` against the numbers and screens each proposed child (`keep` or `drop` with a
+  reason) before `spawn_children`; one rewrite, then an approval is parked; `testing` needs a `plan.json` the Validator has
   approved and locked; `literature_done` needs a source link (`--link`) unless the source is
   `discretionary` or `data`; `rejected` needs a failure (`--failure-kind`,
   `--failure-assumption`) and a verdict; `needs_infra` names the missing capability.

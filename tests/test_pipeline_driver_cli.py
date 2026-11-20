@@ -19,6 +19,7 @@ from hermes.research.driver import EXIT_PAUSED, ScriptedRunner
 from hermes.research.ideas import IdeaBook
 from hermes.research.ledger import RunLedger
 from hermes.research.roles import RunResult
+from hermes.research.spec_review import record_spec_review
 from tests.artifact_helpers import good_plan, good_spec
 from tests.pipeline_helpers import save_run
 
@@ -47,6 +48,8 @@ def _pipeline(lab, capsys, *args):
 def _scripted(lab, monkeypatch, overrides=None):
     scripts = {
         ("researcher", "write_spec"): lambda i, p: lab.store.write(i, "spec", good_spec()),
+        ("validator", "review_spec"): lambda i, p: record_spec_review(
+            lab.store, i, approved=True, objections=[], reviewer="v"),
         ("quant", "write_plan"): lambda i, p: lab.store.write(i, "plan", good_plan()),
         ("validator", "review_plan"): lambda i, p: lab.store.approve_plan(i, reviewer="v"),
         ("researcher", "reflect"): lambda i, p: lab.store.write(i, "lessons", Lessons(outcome="x")),
@@ -64,7 +67,8 @@ def test_run_drives_an_idea_until_the_named_step(lab, capsys, monkeypatch):
     code, d, _ = _pipeline(lab, capsys, "run", idea, "--until", "write_strategy")
 
     assert code == EXIT_OK and d["stopped"] == "until"
-    assert [c["step"] for c in runner.calls] == ["write_spec", "write_plan", "review_plan"]
+    assert [c["step"] for c in runner.calls] == ["write_spec", "review_spec", "write_plan",
+                                                    "review_plan"]
     assert lab.book.get(idea).status == "quantified"
 
 

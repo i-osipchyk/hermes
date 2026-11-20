@@ -62,7 +62,9 @@ def _build(lab, idea=None):
 
 def test_the_pack_has_every_section_the_iteration_needs(lab):
     ctx = _build(lab)
-    assert list(ctx) == ["idea", "spec", "data", "plan", "plan_reviews", "code_review", "code_state",
+    assert list(ctx) == ["idea", "spec", "data", "plan", "plan_reviews", "spec_reviews",
+                         "lessons_reviews", "code_review",
+                         "code_state",
                          "lookahead",
                          "trials", "validation", "holdout", "lessons", "approvals", "thesis"]
     assert ctx["idea"]["title"] == "child idea" and ctx["idea"]["parent"] == lab["parent"].id

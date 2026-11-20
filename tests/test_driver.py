@@ -42,8 +42,9 @@ def test_the_run_log_is_the_audit_trail(proj):
     proj.driver.run(idea)
     rows = proj.run_log(idea)
     assert [r["step"] for r in rows if r["role"] != "driver"] == [
-        "write_spec", "write_plan", "review_plan", "write_strategy", "review_code",
-        "run_variants", "validate", "reflect"]
+        "write_spec", "review_spec", "write_plan", "review_plan", "write_strategy",
+        "review_code",
+        "run_variants", "validate", "reflect", "review_lessons"]
     assert all({"at", "step", "role", "attempt", "outcome", "duration_s"} <= r.keys()
                for r in rows)
     assert {r["outcome"] for r in rows} == {"verified", "done", "parked"}

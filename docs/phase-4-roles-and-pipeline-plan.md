@@ -357,6 +357,12 @@ Trigger: a role records `needs_infra` with `failure.detail` naming the missing c
   the Strategist remain phase 6.
 
 
+## Addendum — spec and lessons reviews (workflow-review steps 8 and 9)
+
+Two more Validator steps, both written through the inbox: `review_spec` and `review_lessons`
+(`spec_review.py`, `lessons_review.py`, shared `reviews.py`). The Validator's tool list is
+unchanged; `roles/validator.md` describes the checks. See ADR-0018 and `docs/workflow-review.md`.
+
 ## Addendum — code review loop (pre-phase-5, owner's request)
 
 Between `write_strategy` and `mark_coded` the Validator reads the strategy against the spec;

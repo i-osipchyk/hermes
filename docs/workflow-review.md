@@ -31,6 +31,8 @@ The spec is the only artifact in the chain that no independent agent reads. A Re
 
 **Why it matters.** Nothing checks the spec against the original idea or its sources. A misread claim, or a rule the idea never contained, passes the check and becomes the reference for everything after it: the Validator reviews the plan against the spec, then the code against the spec.
 
+**Status.** Built (step 8): `spec_review.py` and `reviews.py` (the shared append / latest-for-hash / rounds helper, used by the spec and lessons reviews; `plan_review` is not migrated to it). `review_spec` runs after `check_window` and before `mark_quantified`; the approval is of the rule fields' hash, so an edit to `strategy_path` is not unreviewed; an objection goes to the Researcher's `write_spec`, and after more than `MAX_SPEC_ROUNDS` (2) rewrites the driver stalls and parks an approval. Roles prompt: `roles/validator.md`.
+
 **Proposed fix.** A `review_spec` step between `check_data` and `mark_quantified`. One short Opus Validator session reads the spec against the idea text and its sources, and either approves or sends it back to the Researcher with objections. A smaller version would cover only the claim, entry and exit.
 
 ## 2. Shallow data check
@@ -67,6 +69,8 @@ After a verdict the Researcher writes `lessons.json`, and the driver turns its `
 
 **Nothing else consumes the lessons.** Later sessions get them in the context pack, but no step cross-checks them against the numbers.
 
+**Status.** Built (step 9): `lessons_review.py`. `review_lessons` runs between `reflect` and `spawn_children`; objections go to `reflect` (one rewrite, `MAX_LESSON_ROUNDS = 1`, then the driver stalls and parks an approval); `spawn_children` skips a title the approved review dropped, recording `screened out by the Validator: <reason>`, and keeps an undecided one. A reflection written before this change has no review, so it is reviewed once. No backfill of `17ea76f4` (decided). Not built: the owner's "approve the lessons as written" at the cap (today the parked approval is a plain stall), and the pre-check that reads data availability.
+
 **Proposed fix.** A Validator read of `lessons.json` against `validation.json` before children are queued, plus a cheap pre-check on each child (is the gross edge above the cost it would pay; does its data exist). Correct the spread claim in the existing record with a note.
 
 ## 5. `validation.json` says tier `deployable` on a rejected idea
@@ -97,7 +101,7 @@ The spread is applied inside the fill prices, so the `costs` field in a run hold
 
 **Why it matters.** If the person or agent reading a run cannot see the cost it paid, they misjudge net against gross, and that is exactly the call a spread-limited intraday idea turns on.
 
-**Status.** Done (step 5). `costs` joins `REQUIRED_AXES` (the driver measures it before `validate`; a pass never tested against costs is `continue`); `validation.json` carries `costs_summary` (gross, net and doubled-cost return, and bp per trade, from the axis data); `hermes show` labels the commission-and-financing figure and prints a gross/net/cost-drag line, or says the axis is not measured; the context pack carries `costs_summary` in `validation`; `roles/validator.md` has the quote-the-number rule. Verified: `CostModel.scaled` scales the spread, so the x0 run removes it. Still open: the same rule for `review_spec` (step 8).
+**Status.** Done (step 5). `costs` joins `REQUIRED_AXES` (the driver measures it before `validate`; a pass never tested against costs is `continue`); `validation.json` carries `costs_summary` (gross, net and doubled-cost return, and bp per trade, from the axis data); `hermes show` labels the commission-and-financing figure and prints a gross/net/cost-drag line, or says the axis is not measured; the context pack carries `costs_summary` in `validation`; `roles/validator.md` has the quote-the-number rule. Verified: `CostModel.scaled` scales the spread, so the x0 run removes it. The same rule for `review_spec` is in `roles/validator.md` (item 6 of its checks).
 
 **Proposed fix.** Show a visible cost line in `hermes show` and in the context pack: gross return, spread paid, commission and financing, and net, in bp per trade. Add a Validator rule to run the `costs` axis whenever a falsifier or rationale discusses gross against net.
 

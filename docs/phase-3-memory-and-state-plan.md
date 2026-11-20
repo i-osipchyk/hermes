@@ -143,6 +143,8 @@ atomic write (temp file then rename), strict JSON.
 | `trials.json` | CLI (`hermes trials`) | existing |
 | `holdout.json` | CLI (`holdout unlock`) | existing |
 | `validation.json` | **Validator only** | per-axis pointers into `analysis.json`, `evidence` (`sufficient`/`insufficient`, with `evidence_reason`), `N_eff`, DSR, null p, holdout state, verdict (`reject`/`continue`/`ready_for_unlock`/`validated`), objections, **axes not measured with the command that would measure them** |
+| `spec_review.json` | Validator (via the inbox) | append-only: `spec_hash` over the spec's rule fields, verdict, objections |
+| `lessons_review.json` | Validator (via the inbox) | append-only: `lessons_hash`, verdict, objections, per-child `keep`/`drop` with a reason |
 | `plan_review.json` | **the store only** (no agent role) | append-only log of every plan review: plan hash read, verdict, objections, reviewer, amendment count |
 | `lookahead.json` | driver | append-only results of the look-ahead check per strategy file and hash: `{strategy, hash, status passed/failed/not_measured, cuts, first_difference, reason, at}`. A file with no result for its current hash is unchecked; a failed one goes to the Quant |
 | `data_check.json`, `data_fetch.json`, `data_window.json` | driver | the data check, the full-history fetch (first bar, last bar, bar count, holdout start per row) and the window check (`ok` / `spec_mismatch` / `too_short`, with problems). Each records the instruments and timeframes it was computed for and is ignored when the spec changes them |

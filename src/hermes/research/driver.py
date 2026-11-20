@@ -44,6 +44,7 @@ from .dev_flow import DevFlow, ExtensionLimit
 from .ideas import IdeaBook, IllegalTransition, lacks_source_link
 from .jsonsafe import encode_nonfinite
 from .ledger import RunLedger
+from .lessons_review import MAX_LESSON_ROUNDS, lessons_rounds, lessons_state
 from .locking import LockHeld, file_lock
 from .lookahead_check import (
     LookaheadResult,
@@ -56,6 +57,7 @@ from .pipeline import Action, next_action, ran_variants, variants_without_trades
 from .progress import Progress
 from .reads import ReadsLog
 from .roles import STEP_ROLE, RoleRunner, RunResult, load_role
+from .spec_review import MAX_SPEC_ROUNDS, spec_rounds, spec_state
 from .trials import TrialRegistry
 from .validation_fill import REQUIRED_AXES, best_candidate, unmeasured_required
 from .violations import ViolationLog
@@ -306,6 +308,18 @@ class Driver:
                           detail=override.get("detail", ""))
                 return override
             return {"step": act.step, "role": "driver", "outcome": "done"}
+        if act.step == "write_spec" and self._spec_objected(idea_id):
+            n = spec_rounds(self.store, idea_id)
+            if n > MAX_SPEC_ROUNDS:
+                return self._stall(idea_id, act, [
+                    f"the spec review did not converge: {n} rounds of objections; "
+                    "read spec_review.json and decide"], n, t0)
+        if act.step == "reflect" and self._lessons_objected(idea_id):
+            n = lessons_rounds(self.store, idea_id)
+            if n > MAX_LESSON_ROUNDS:
+                return self._stall(idea_id, act, [
+                    f"the lessons review did not converge: {n} rounds of objections; "
+                    "read lessons_review.json and decide"], n, t0)
         if act.step == "fix_strategy":
             idea = self.book.get(idea_id)
             st = code_state(idea, self.store.read(idea_id, "plan"), self.store,
@@ -693,6 +707,14 @@ class Driver:
         from .pipeline import _locked
         return _locked(plan)
 
+    def _spec_objected(self, idea_id: str) -> bool:
+        spec = self.store.read(idea_id, "spec")
+        return spec is not None and spec_state(spec, self.store, idea_id) == "objected"
+
+    def _lessons_objected(self, idea_id: str) -> bool:
+        les = self.store.read(idea_id, "lessons")
+        return les is not None and lessons_state(les, self.store, idea_id) == "objected"
+
     def _precheck(self, idea_id: str, act: Action) -> list[str]:
         if act.step != "review_plan":
             return []
@@ -710,6 +732,16 @@ class Driver:
             return (["no source link recorded: `hermes ideas set <idea> --link <url>` with the "
                      "paper, book or data page the idea comes from"]
                     if lacks_source_link(self.book.get(idea_id)) else [])
+        if step == "review_spec":
+            spec = s.read(idea_id, "spec")
+            if spec is None or spec_state(spec, s, idea_id) == "pending":
+                return ["the spec was neither approved nor given objections"]
+            return []
+        if step == "review_lessons":
+            les = s.read(idea_id, "lessons")
+            if les is None or lessons_state(les, s, idea_id) == "pending":
+                return ["the lessons were neither approved nor given objections"]
+            return []
         if step == "write_plan":
             plan = s.read(idea_id, "plan")
             return ["plan.json was not written"] if plan is None else validate_plan(plan)

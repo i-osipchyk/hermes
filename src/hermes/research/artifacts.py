@@ -167,9 +167,30 @@ class PlanReview:
     schema_version: int = SCHEMA_VERSION
 
 
+@dataclass
+class SpecReview:
+    """``spec_review.json`` — the Validator's reading of the spec against the idea, append-only:
+    ``{spec_hash, approved, objections, reviewer, at}``. ``spec_hash`` covers the rule fields
+    only (``spec_review.RULE_FIELDS``), computed by Hermes."""
+
+    reviews: list[dict] = field(default_factory=list)
+    schema_version: int = SCHEMA_VERSION
+
+
+@dataclass
+class LessonsReview:
+    """``lessons_review.json`` — the Validator's reading of ``lessons.json`` against the numbers,
+    append-only: ``{lessons_hash, approved, objections, children, reviewer, at}``. ``children`` is
+    ``{title, decision: keep | drop, reason}`` per proposed hypothesis."""
+
+    reviews: list[dict] = field(default_factory=list)
+    schema_version: int = SCHEMA_VERSION
+
+
 _TYPES: dict[str, type] = {"spec": Spec, "plan": Plan, "validation": Validation,
                            "lessons": Lessons, "code_review": CodeReview,
-                           "plan_review": PlanReview}
+                           "plan_review": PlanReview, "spec_review": SpecReview,
+                           "lessons_review": LessonsReview}
 _WRITERS: dict[str, tuple[str, ...]] = {
     "spec": ("researcher", "quant"),
     "plan": ("quant", "validator"),
@@ -177,6 +198,8 @@ _WRITERS: dict[str, tuple[str, ...]] = {
     "lessons": ("researcher",),
     "code_review": ("validator",),
     "plan_review": (),       # appended by the store itself; no agent edits the history
+    "spec_review": ("validator",),
+    "lessons_review": ("validator",),
 }
 
 

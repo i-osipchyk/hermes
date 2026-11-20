@@ -36,7 +36,8 @@ STEP_ROLE = {
     "write_spec": "researcher", "add_source": "researcher", "reflect": "researcher",
     "write_plan": "quant", "write_strategy": "quant", "run_variants": "quant",
     "amend_plan": "quant", "review_plan": "validator", "validate": "validator",
-    "review_code": "validator", "fix_strategy": "quant",
+    "review_code": "validator", "review_spec": "validator",
+    "review_lessons": "validator", "fix_strategy": "quant",
     "build_infra": "developer",
 }
 # What a stopped-by-the-subscription message looks like. Observed live (2026-11-17): the run
