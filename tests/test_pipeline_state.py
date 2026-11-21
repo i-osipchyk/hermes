@@ -109,7 +109,7 @@ def test_a_failed_data_check_is_run_again_not_trusted(book, store):
 def test_a_book_idea_with_a_spec_but_no_link_needs_a_source_before_it_is_quantified(book, store):
     idea = _at(book, "raw", source="book")
     store.write(idea.id, "spec", good_spec(), role="researcher")
-    assert _act(idea, store) == ("researcher", "add_source")
+    assert _act(idea, store) == ("researcher", "write_spec")
     book.update(idea.id, links=["https://ssrn.com/x"])
     assert _act(book.get(idea.id), store) == ("driver", "check_data")
 

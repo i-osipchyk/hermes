@@ -85,8 +85,8 @@ def next_action(idea: Any, store: Any, *, ran_variants: set[str] | None = None,
     if s in ("raw", "literature_done"):
         if spec is None or validate_spec(spec):
             return Action("researcher", "write_spec", (), ("spec.json",))
-        if lacks_source_link(idea):
-            return Action("researcher", "add_source", ("spec.json",), ("a source link",))
+        if lacks_source_link(idea):                # the same step: it records the source too
+            return Action("researcher", "write_spec", ("spec.json",), ("a source link",))
         check = read_data_check(store.root, idea.id)
         if (check is None or check.get("verdict") != "ok"      # re-checked until it is ok
                 or not matches_spec(check, spec)):

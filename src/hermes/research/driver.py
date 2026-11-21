@@ -533,10 +533,21 @@ class Driver:
         return [f"the fetched data does not fit the spec's window: {p}; change the window, "
                 "the instruments or the timeframes" for p in doc.get("problems", [])]
 
+    def _source_problems(self, idea_id: str) -> list[str]:
+        """The idea has no source link, and every idea but a discretionary or data one needs one."""
+        if not lacks_source_link(self.book.get(idea_id)):
+            return []
+        return ["no source link recorded: `hermes ideas set <idea> --link <url>` with the "
+                "paper, book or data page the idea comes from (search for it; if there is "
+                "none, say so in your reply)"]
+
     def _role_step(self, idea_id: str, act: Action, t0: float) -> dict:
         role, step, cwd, problems = act.role, act.step, None, []
         if step == "write_spec":
             problems = self._window_problems(idea_id)
+            spec = self.store.read(idea_id, "spec")
+            if spec is not None and not validate_spec(spec):
+                problems += self._source_problems(idea_id)   # a good spec that only lacks a link
         pre = self._precheck(idea_id, act)
         if pre:                                    # refused mechanically, before the Validator
             role, step = "quant", "write_plan"
@@ -727,11 +738,8 @@ class Driver:
             spec = s.read(idea_id, "spec")
             if spec is None:
                 return ["spec.json was not written"]
-            return validate_spec(spec) or self._window_problems(idea_id)
-        if step == "add_source":
-            return (["no source link recorded: `hermes ideas set <idea> --link <url>` with the "
-                     "paper, book or data page the idea comes from"]
-                    if lacks_source_link(self.book.get(idea_id)) else [])
+            return (validate_spec(spec) or self._window_problems(idea_id)
+                    or self._source_problems(idea_id))
         if step == "review_spec":
             spec = s.read(idea_id, "spec")
             if spec is None or spec_state(spec, s, idea_id) == "pending":

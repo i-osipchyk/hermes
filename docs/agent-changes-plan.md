@@ -167,7 +167,7 @@ measured; `hermes show` output includes the line.
 
 **Where it goes.** After `check_window` (the other plan's item 2), before `mark_quantified`:
 
-`write_spec` → `add_source` → `check_data` → `fetch_data` → `check_window` → **`review_spec`** → `mark_quantified`.
+`write_spec` (which also records the source link) → `check_data` → `fetch_data` → `check_window` → **`review_spec`** → `mark_quantified`.
 
 ### 1a. State and log
 - `spec_review.json`, append-only like `code_review.json`: `{spec_hash, approved, objections,

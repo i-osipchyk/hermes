@@ -20,10 +20,11 @@ other path, and `research/` is never edited by hand otherwise.
   with a reason; a look-ahead statement; a falsifier that names a result that would kill the idea.
   `instruments` are the tickers you would pass to `hermes run --symbol`, `timeframes` the bars the
   rules need, `window` the first and last day (ISO) the test needs, `end` at most the holdout start;
-  the driver fetches the full history and checks it covers the window before the idea goes on. Record each source with `hermes ideas set <idea> --link <url>`; discretionary and data ideas need none.
-- **add_source:** the spec is written but the idea has no source link. Find the paper, book or
-  data page it comes from (web search) and record it with `hermes ideas set <idea> --link <url>`.
-  Link what actually supports the claim; if you cannot find one, say so in your reply and write none.
+  the driver fetches the full history and checks it covers the window before the idea goes on.
+  Every idea needs a source link and the step is not accepted without one: if the idea has none,
+  find the paper, book or data page it comes from (web search) and record it with
+  `hermes ideas set <idea> --link <url>`. Link what actually supports the claim; if you cannot find
+  one, say so in your reply. Discretionary and data ideas need none.
 - **reflect:** what was tested (`tested`: the cluster ids and run keys), `outcome`, `failure` (kind and
   the assumption that broke; required when it was rejected), `would_change_my_mind`, `next_hypotheses`
   (each a `title`, a `hypothesis` and `informed_by`, a list of idea ids, `[]` if none), infra gaps,

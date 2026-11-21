@@ -199,21 +199,30 @@ def test_the_run_log_is_strict_json(proj):
         json.loads(line, parse_constant=lambda c: pytest.fail(c))
 
 
-def test_a_missing_source_link_is_asked_for_not_left_to_stall_the_transition(proj):
+def test_write_spec_is_sent_back_for_a_missing_link_and_the_retry_adds_it(proj):
     idea = proj.book.add("index momentum", source="book").id
     calls = []
-    proj.runner.scripts[("researcher", "add_source")] = lambda i, p: (
-        calls.append(p), proj.book.update(i, links=["https://ssrn.com/x"]))
+
+    def write_spec(i, p):
+        calls.append(p)
+        proj.store.write(i, "spec", good_spec())
+        if len(calls) > 1:                     # the retry carries the problem list
+            proj.book.update(i, links=["https://ssrn.com/x"])
+
+    proj.runner.scripts[("researcher", "write_spec")] = write_spec
 
     summary = proj.driver.run(idea, until="write_plan")
 
-    assert summary.stopped == "until" and len(calls) == 1
+    assert summary.stopped == "until" and len(calls) == 2
+    assert "no source link recorded" in calls[1] and "no source link" not in calls[0]
     assert proj.book.get(idea).status == "quantified"
+    assert not [r for r in proj.run_log(idea) if r["step"] == "add_source"]
 
 
 def test_a_role_that_does_not_record_a_link_is_retried_then_parked(proj):
     idea = proj.book.add("index momentum", source="book").id
-    proj.runner.scripts[("researcher", "add_source")] = lambda i, p: None
+    proj.runner.scripts[("researcher", "write_spec")] = lambda i, p: proj.store.write(
+        i, "spec", good_spec())
 
     summary = proj.driver.run(idea)
 

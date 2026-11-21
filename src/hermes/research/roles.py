@@ -33,7 +33,7 @@ ROLE_NAMES = ("researcher", "quant", "validator", "developer", "mechanical")
 INBOX_ROLES = ("researcher", "quant", "validator")   # hand artifacts over through the inbox
 # Which role performs which step (the driver's own transitions are not here).
 STEP_ROLE = {
-    "write_spec": "researcher", "add_source": "researcher", "reflect": "researcher",
+    "write_spec": "researcher", "reflect": "researcher",
     "write_plan": "quant", "write_strategy": "quant", "run_variants": "quant",
     "amend_plan": "quant", "review_plan": "validator", "validate": "validator",
     "review_code": "validator", "review_spec": "validator",

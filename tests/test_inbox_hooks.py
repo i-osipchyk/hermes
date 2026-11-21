@@ -71,7 +71,7 @@ def test_a_file_belongs_to_a_step_not_just_a_role(lab, capsys, monkeypatch):
 
 def test_a_role_with_no_inbox_step_may_write_nothing(lab, capsys, monkeypatch):
     code, err = _pre(lab, capsys, monkeypatch, "i1/inbox/spec.json",
-                     role="researcher", step="add_source")
+                     role="researcher", step="mark_quantified")
     assert code == 2 and "may not write" in err
 
 
