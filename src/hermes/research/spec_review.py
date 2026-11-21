@@ -1,4 +1,4 @@
-"""The spec review between the data checks and ``mark_quantified``.
+"""The spec review between ``write_spec`` and the fetch (then ``mark_quantified``).
 
 A Validator reads the spec against the idea it came from. The approval is of the **rule fields**
 of the spec (``RULE_FIELDS``), hashed here and not claimed by the reviewer, so an edit to a rule
@@ -16,7 +16,7 @@ from .reviews import add_review, latest_for_hash, objection_rounds
 
 MAX_SPEC_ROUNDS = 2          # rounds of objections before an owner is asked
 
-RULE_FIELDS = ("claim", "mechanism", "instruments", "timeframes", "entry", "exit", "sizing",
+RULE_FIELDS = ("claim", "mechanism", "instruments", "timeframes", "sources", "entry", "exit", "sizing",
                "parameters", "invented_numbers", "window", "lookahead", "falsifier")
 
 

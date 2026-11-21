@@ -25,7 +25,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import data_check as _data_check
 from . import inbox
 from .approvals import ApprovalBook
 from .artifacts import (
@@ -38,8 +37,16 @@ from .artifacts import (
 from .children import spawn_children
 from .code_review import MAX_CODE_ROUNDS, code_state, find_strategy, read_requests, rounds
 from .context import build_context, render_context
-from .data_check import DataCheck, check_spec_data, write_data_check
-from .data_fetch import read_data_fetch, real_warm, warm_rows, watching, write_data_fetch
+from .data_fetch import (
+    read_data_report,
+    real_warm,
+    report_current,
+    report_rows,
+    sources_of,
+    warm_rows,
+    watching,
+    write_data_report,
+)
 from .dev_flow import DevFlow, ExtensionLimit
 from .ideas import IdeaBook, IllegalTransition, lacks_source_link
 from .jsonsafe import encode_nonfinite
@@ -57,16 +64,12 @@ from .pipeline import Action, next_action, ran_variants, variants_without_trades
 from .progress import Progress
 from .reads import ReadsLog
 from .roles import STEP_ROLE, RoleRunner, RunResult, load_role
+from .source_catalogue import preflight
 from .spec_review import MAX_SPEC_ROUNDS, spec_rounds, spec_state
 from .trials import TrialRegistry
 from .validation_fill import REQUIRED_AXES, best_candidate, unmeasured_required
 from .violations import ViolationLog
-from .window_check import (
-    check_window,
-    read_data_window,
-    window_current,
-    write_data_window,
-)
+from .window_check import check_window
 
 EXIT_PAUSED = 3
 DEFAULT_MAX_STEPS = 40
@@ -75,9 +78,8 @@ DEFAULT_MAX_ATTEMPTS = 3          # 1 try + 2 retries
 # Steps the driver performs itself: a library call, no agent.
 TRANSITION_STEPS = {"mark_quantified": "quantified", "mark_coded": "coded",
                     "mark_testing": "testing", "resume_from_infra": "quantified"}
-_DRIVER_STEPS = (*TRANSITION_STEPS, "reject_idea", "unlock_holdout", "check_data",
-                 "request_forward_test", "spawn_children", "fetch_data", "check_window",
-                 "check_lookahead")
+_DRIVER_STEPS = (*TRANSITION_STEPS, "reject_idea", "unlock_holdout",
+                 "request_forward_test", "spawn_children", "fetch_data", "check_lookahead")
 
 
 def _model(role: str) -> str:
@@ -126,7 +128,6 @@ class DriverConfig:
     cache_root: Path = Path(".hermes_cache/bars")
     null_n: int = 200            # time-shifted replays of the null axis (the costly part of validate)
     fetch_tick_s: float = 30.0   # how often a long data fetch says how far it has got
-    probe: bool = False          # fetch a week of bars to confirm an instrument; the CLI turns it on
 
 
 @dataclass
@@ -173,7 +174,7 @@ class Driver:
                  unlocker: Callable[[str, str], None] | None = None,
                  filler: Callable[..., Any] | None = None,
                  devflow: DevFlow | None = None,
-                 data_checker: Callable[[Any], DataCheck] | None = None,
+                 preflighter: Callable[[Any], list[dict]] | None = None,
                  analyzer: Callable[[str, str], None] | None = None,
                  strategy_checker: Callable[[str, Any], list[str]] | None = None,
                  progress: Progress | None = None,
@@ -186,7 +187,7 @@ class Driver:
         self.approvals = ApprovalBook(cfg.approvals_file, self.book)
         self.unlocker = unlocker or self._cli_unlock
         self.filler = filler
-        self.data_checker = data_checker or self._default_data_check
+        self.preflighter = preflighter or preflight
         self.analyzer = analyzer or self._cli_analyze
         self.strategy_checker = strategy_checker or self._check_strategy
         self.fetcher = fetcher or real_warm(cfg.cache_root)
@@ -331,43 +332,52 @@ class Driver:
                     f"{', '.join(st.objected)}; read code_review.json and decide"], worst, t0)
         return self._role_step(idea_id, act, t0)
 
-    def _default_data_check(self, spec: Any) -> DataCheck:
-        return check_spec_data(spec, cache_root=self.cfg.cache_root,
-                               probe=_data_check.real_probe if self.cfg.probe else None)
+    def _fetch_data(self, idea_id: str) -> dict | None:
+        """Fetch what the spec names, from the sources it names, and write ``data_report.json``.
 
-    def _check_data(self, idea_id: str) -> dict | None:
-        """Is the data the spec names obtainable, and whose problem is it if not? Recorded in
-        ``data_check.json``. ``ok`` continues; missing credentials park an owner approval and a
-        later answer re-checks; a missing capability goes to the Developer."""
+        Preflight first (credentials, modules: offline, instant); missing setup parks an owner
+        approval and nothing is downloaded. Then the fetch, then the window check. ``too_short``
+        ends the idea; ``spec_mismatch`` goes back to the Researcher through ``next_action``; a
+        fetch that fails after its retries is recorded and stalls the run, and the next run
+        resumes from the cache."""
         spec = self.store.read(idea_id, "spec")
-        check = self.data_checker(spec)
-        path = write_data_check(self.cfg.ideas_dir, idea_id, check, spec)
-        self._say(idea_id, f"data check: {check.verdict}", 1)
-        for r in check.rows:
-            self._say(idea_id, f"· {r.instrument} {r.timeframe}: {r.state}"
-                      + (f" via {r.source}" if r.source else "")
-                      + (f" ({r.bars} bars)" if r.bars else "")
-                      + (f" — {r.detail[:200]}" if r.detail and check.verdict != "ok" else ""), 2)
-        if check.verdict == "ok":
-            return None
-        if check.verdict == "owner_action":
+        sources = sources_of(spec, self.cfg.ideas_dir, idea_id)
+        if not spec.sources and sources:
+            spec = replace(spec, sources=sources)          # an older spec: the old check's choice
+        errors = self.preflighter(spec)
+        rows: list[dict] = []
+        if not errors:
+            rows, errors = self._download(idea_id, spec, sources)
+        report = write_data_report(self.cfg.ideas_dir, idea_id, spec, rows=rows, errors=errors)
+        path = self.cfg.ideas_dir / idea_id / "data_report.json"
+        self._say(idea_id, f"data: {report['verdict']}", 1)
+        for e in errors:
+            self._say(idea_id, f"· {e['kind']}: {e['detail'][:200]}", 2)
+        verdict = report["verdict"]
+        if verdict == "owner_action":
+            detail = "; ".join(e["detail"] for e in errors if e["kind"] == "credentials")
             a = self.approvals.park(
-                idea_id, "other", f"data not available (needs_credentials): {check.summary()}",
-                "set the missing credentials (or choose another instrument), then approve to "
-                "re-check; the pipeline will not proceed on data it cannot fetch",
+                idea_id, "other", f"data not available (needs_credentials): {detail}",
+                "set the missing credentials (or change the source in the spec), then approve "
+                "to fetch again; the pipeline will not proceed on data it cannot fetch",
                 evidence=[str(path)])
-            return {"step": "check_data", "role": "driver", "outcome": "parked",
+            return {"step": "fetch_data", "role": "driver", "outcome": "parked",
                     "approval": a.id, "detail": f"approval {a.id}: {a.question}"}
-        self.book.update(idea_id, status="quantified", reason="driver: check_data")
-        self.book.update(idea_id, status="needs_infra", reason="driver: check_data", failure={
-            "kind": "infra", "assumption": "the data the spec needs can be fetched",
-            "detail": check.summary()})
+        if verdict == "fetch_failed":
+            raise RuntimeError("the data fetch failed: " + "; ".join(e["detail"] for e in errors)
+                               + " (data_report.json; the cache keeps what was fetched, so run "
+                               "again to resume)")
+        if verdict == "too_short":
+            detail = "; ".join(e["detail"] for e in errors if e["kind"] == "too_short")
+            self.book.update(idea_id, status="rejected", verdict=detail,
+                             reason="driver: fetch_data", failure={
+                                 "kind": "data_limit", "detail": detail,
+                                 "assumption": "the history is long enough to test and hold out"})
         return None
 
-    def _fetch_data(self, idea_id: str) -> None:
-        """Warm the cache for the rows the data check settled on, before the Quant needs it. The
-        first fetch of an instrument reads its whole history to place the holdout, so it can
-        take many minutes; it resumes where the cache left off if interrupted."""
+    def _download(self, idea_id: str, spec: Any, sources: dict[str, str]
+                  ) -> tuple[list[dict], list[dict]]:
+        """The fetch proper, then the window check over what came back: (rows, errors)."""
         def start(source: str, ticker: str, tf: str) -> None:
             self._say(idea_id, f"fetching {ticker} {tf} from {source} — the first fetch reads the "
                       "whole history to place the holdout, so this can take many minutes; "
@@ -397,31 +407,17 @@ class Driver:
                               f"keeps what it has — trying again in {wait:.0f}s", 2)
                     self.cfg.sleep(wait)
 
-        rows = warm_rows(self.cfg.ideas_dir, idea_id, warm=warm, on_start=start, on_done=done)
-        write_data_fetch(self.cfg.ideas_dir, idea_id, rows, self.store.read(idea_id, "spec"))
-
-    def _check_window(self, idea_id: str) -> None:
-        """Does the fetched history cover the window the spec asks for, with a holdout carved?
-        ``too_short`` ends the idea here (more infrastructure does not make history longer);
-        ``spec_mismatch`` goes back to the Researcher with the problems."""
-        spec = self.store.read(idea_id, "spec")
-        rows = (read_data_fetch(self.cfg.ideas_dir, idea_id) or {}).get("rows", [])
-        check = check_window(spec.window, rows)
-        write_data_window(self.cfg.ideas_dir, idea_id, check, spec)
-        self._say(idea_id, f"window check: {check.verdict}", 1)
-        for p in check.problems:
-            self._say(idea_id, f"· {p}", 2)
-        if check.verdict == "too_short":
-            detail = "; ".join(check.problems)
-            self.book.update(idea_id, status="rejected", verdict=detail,
-                             reason="driver: check_window", failure={
-                                 "kind": "data_limit", "detail": detail,
-                                 "assumption": "the history is long enough to test and hold out"})
+        rows: list[dict] = []
+        try:
+            rows = warm_rows(spec, sources, warm=warm, on_start=start, on_done=done)
+        except Exception as e:  # noqa: BLE001 — recorded in the report, then the run stalls
+            return rows, [{"kind": "fetch_failed", "detail": f"{type(e).__name__}: {e}"}]
+        return rows, check_window(spec.window, rows).errors
 
     def _check_lookahead(self, idea_id: str, name: str) -> LookaheadResult:
         """The truncation test on one strategy file, in a subprocess, over the 12 months before
         the holdout (read from what the fetch recorded)."""
-        rows = (read_data_fetch(self.cfg.ideas_dir, idea_id) or {}).get("rows", [])
+        rows = report_rows(self.cfg.ideas_dir, idea_id)
         window = lookahead_window(rows, self._ticker(name))
         if window is None:
             return LookaheadResult("not_measured", reason="no holdout was carved, so there is no "
@@ -489,16 +485,10 @@ class Driver:
                 "approval": a.id, "detail": f"forward_test approval {a.id}: {a.question}"}
 
     def _transition(self, idea_id: str, act: Action) -> dict | None:
-        if act.step == "check_data":
-            return self._check_data(idea_id)
         if act.step == "request_forward_test":
             return self._request_forward_test(idea_id)
         if act.step == "fetch_data":
-            self._fetch_data(idea_id)
-            return None
-        if act.step == "check_window":
-            self._check_window(idea_id)
-            return None
+            return self._fetch_data(idea_id)
         if act.step == "check_lookahead":
             self._run_lookahead(idea_id)
             return None
@@ -525,13 +515,14 @@ class Driver:
     def _window_problems(self, idea_id: str) -> list[str]:
         """What the data could not give the spec's window, while the spec still asks for it."""
         spec = self.store.read(idea_id, "spec")
-        doc = read_data_window(self.cfg.ideas_dir, idea_id)
+        doc = read_data_report(self.cfg.ideas_dir, idea_id)
         if spec is None or doc is None or doc.get("verdict") != "spec_mismatch":
             return []
-        if not window_current(doc, spec):
-            return []                                  # the spec was changed: checked again
-        return [f"the fetched data does not fit the spec's window: {p}; change the window, "
-                "the instruments or the timeframes" for p in doc.get("problems", [])]
+        if not report_current(doc, spec):
+            return []                                  # the spec was changed: fetched again
+        return [f"the fetched data does not fit the spec's window: {e['detail']}; change the "
+                "window, the instruments, the timeframes or the source"
+                for e in doc.get("errors", []) if e["kind"] == "spec_mismatch"]
 
     def _source_problems(self, idea_id: str) -> list[str]:
         """The idea has no source link, and every idea but a discretionary or data one needs one."""

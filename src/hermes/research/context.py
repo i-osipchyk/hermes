@@ -14,8 +14,9 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from .data_check import read_data_check
+from .data_fetch import read_data_report
 from .lookahead_check import read_lookahead
+from .source_catalogue import catalogue_doc
 from .thesis import DEFAULT_THESIS_PATH, read_thesis
 
 HISTORY_TAIL = 5
@@ -94,7 +95,8 @@ def build_context(idea_id: str, *, book: Any, store: Any, ledger: Any, registry:
     return {
         "idea": record,
         "spec": asdict(spec) if spec else None,
-        "data": read_data_check(store.root, idea.id),
+        "data": {"report": read_data_report(store.root, idea.id),
+                 "sources": catalogue_doc()},          # what spec.sources may name, and when
         "plan": plan_section,
         "plan_reviews": plan_review.reviews if plan_review else [],
         "spec_reviews": spec_review.reviews if spec_review else [],

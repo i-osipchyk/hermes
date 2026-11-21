@@ -74,6 +74,7 @@ class Spec:
     mechanism: str = ""
     instruments: list[str] = field(default_factory=list)
     timeframes: list[str] = field(default_factory=list)
+    sources: dict = field(default_factory=dict)                   # instrument -> data source name
     window: dict = field(default_factory=dict)                    # {start, end} ISO dates
     data_needs: list[str] = field(default_factory=list)
     entry: str = ""
@@ -458,6 +459,9 @@ def validate_spec(spec: Spec) -> list[str]:
     if not [t for t in spec.timeframes if t.strip()]:
         out.append("timeframes is empty (for example 5m, 1h, 1d)")
     out.extend(_window_problems(spec.window))
+    if [i for i in spec.instruments if i.strip()] and [t for t in spec.timeframes if t.strip()]:
+        from .source_catalogue import source_problems
+        out.extend(source_problems(spec))
     if not spec.lookahead.strip():
         out.append("look-ahead statement is missing (what information each decision uses)")
     values = [n.get("value") for n in spec.invented_numbers] + [

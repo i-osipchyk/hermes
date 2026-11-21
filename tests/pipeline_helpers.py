@@ -8,7 +8,6 @@ import random
 from datetime import UTC, datetime, timedelta
 
 from hermes.research.artifacts import Lessons, Validation
-from hermes.research.data_check import DataCheck, DataRow
 from hermes.research.driver import Driver, DriverConfig, ScriptedRunner, role_env
 from hermes.research.ledger import RunLedger, RunMeta
 from hermes.research.lessons_review import record_lessons_review
@@ -55,7 +54,7 @@ class Project:
         self.lookahead_calls: list[tuple[str, str]] = []
         self.driver = Driver(self.cfg, self.runner, unlocker=self.unlock, filler=self.fill,
                              lookahead_checker=self.lookahead,
-                             data_checker=self.data_check, analyzer=self.analyze,
+                             preflighter=self.preflight, analyzer=self.analyze,
                              strategy_checker=lambda name, spec: [], fetcher=self.fetch, **driver_kw)
         self.book, self.store = self.driver.book, self.driver.store
         self.ledger, self.approvals = self.driver.ledger, self.driver.approvals
@@ -121,11 +120,11 @@ class Project:
     def analyze(self, idea, run_key):
         self.analyzed.append((idea, run_key))
 
-    def data_check(self, spec):
-        state = {"ok": "cached", "owner_action": "needs_credentials",
-                 "needs_infra": "unavailable"}[self.data_verdict]
-        return DataCheck(self.data_verdict, [DataRow("XAUUSD", "1h", state, "memory",
-                                                     detail="test")])
+    def preflight(self, spec):
+        if self.data_verdict == "owner_action":
+            return [{"kind": "credentials", "source": "pepperstone", "instrument": "XAUUSD",
+                     "detail": "pepperstone needs CTRADER_ACCOUNT_ID"}]
+        return []
 
     def fill(self, idea, driver):
         return Validation(recommendation=self.recommendation, recommendation_reason="test",

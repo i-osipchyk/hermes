@@ -14,15 +14,13 @@ from typing import Any
 from .artifacts import validate_spec, variants_hash
 from .children import read_children
 from .code_review import code_state
-from .data_check import matches_spec, read_data_check
-from .data_fetch import fetched, read_data_fetch
+from .data_fetch import fetched, read_data_report, report_current
 from .dev_flow import read_extensions
 from .ideas import lacks_source_link
 from .lessons_review import lessons_state
 from .spec_review import spec_state
 from .thesis import DEFAULT_THESIS_PATH, due
 from .violations import ViolationLog
-from .window_check import read_data_window, window_current
 
 
 @dataclass(frozen=True)
@@ -53,7 +51,7 @@ def _code_action(idea: Any, plan: Any, store: Any, strategies_dir: Path | str) -
     if st.missing:
         return Action("quant", "write_strategy", ("spec.json", "plan.json"), ())
     if st.unchecked:                    # run before it is read: a leak is not a matter of opinion
-        return Action("driver", "check_lookahead", ("strategy", "data_fetch.json"),
+        return Action("driver", "check_lookahead", ("strategy", "data_report.json"),
                       ("lookahead.json",))
     if st.leaky:
         return Action("quant", "fix_strategy", ("lookahead.json",), ())
@@ -87,24 +85,17 @@ def next_action(idea: Any, store: Any, *, ran_variants: set[str] | None = None,
             return Action("researcher", "write_spec", (), ("spec.json",))
         if lacks_source_link(idea):                # the same step: it records the source too
             return Action("researcher", "write_spec", ("spec.json",), ("a source link",))
-        check = read_data_check(store.root, idea.id)
-        if (check is None or check.get("verdict") != "ok"      # re-checked until it is ok
-                or not matches_spec(check, spec)):
-            return Action("driver", "check_data", ("spec.json",), ("data_check.json",))
-        if not matches_spec(read_data_fetch(store.root, idea.id), spec):
-            return Action("driver", "fetch_data", ("data_check.json",), ("data_fetch.json",))
-        window = read_data_window(store.root, idea.id)
-        if not window_current(window, spec):
-            return Action("driver", "check_window", ("spec.json", "data_fetch.json"),
-                          ("data_window.json",))
-        if window and window["verdict"] == "spec_mismatch":
-            return Action("researcher", "write_spec", ("data_window.json",), ("spec.json",))
-        reviewed = spec_state(spec, store, idea.id)
+        reviewed = spec_state(spec, store, idea.id)     # the sources are reviewed with the rules
         if reviewed == "objected":
             return Action("researcher", "write_spec", ("spec_review.json",), ("spec.json",))
         if reviewed == "pending":
-            return Action("validator", "review_spec", ("spec.json", "data_window.json"),
-                          ("spec_review.json",))
+            return Action("validator", "review_spec", ("spec.json",), ("spec_review.json",))
+        report = read_data_report(store.root, idea.id)
+        if (not report_current(report, spec)       # fetched again unless it ended well or is the
+                or report["verdict"] in ("owner_action", "fetch_failed")):      # spec's to fix
+            return Action("driver", "fetch_data", ("spec.json",), ("data_report.json",))
+        if report["verdict"] == "spec_mismatch":
+            return Action("researcher", "write_spec", ("data_report.json",), ("spec.json",))
         return Action("researcher", "mark_quantified", ("spec.json",), ())
     if s in ("quantified", "coded"):
         if plan is None or _sent_back(plan):
@@ -140,7 +131,7 @@ def next_action(idea: Any, store: Any, *, ran_variants: set[str] | None = None,
         if review is not None and review.step != "write_strategy":   # edited or new since review
             return review
         if unrun and not fetched(store.root, idea.id):      # warm the data before an agent waits on it
-            return Action("driver", "fetch_data", ("data_check.json",), ("data_fetch.json",))
+            return Action("driver", "fetch_data", ("spec.json",), ("data_report.json",))
         if unrun:
             return Action("quant", "run_variants", ("plan.json",), ("trials.json",))
         if verdict == "continue":

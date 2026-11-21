@@ -86,8 +86,8 @@ survive a crash or a token limit, and never decide for the owner.
   hash the CLI computes, so an edit after approval is unreviewed and a *trial* run of it is refused
   (`hermes run --idea`; diagnostics stay free). The same applies in `testing` (a mid-test bug fix,
   a variant's own file). It is a reading, not a proof: the Validator cannot run the code.
-- **Spec and lessons are read too.** `review_spec` (after `check_window`, before
-  `mark_quantified`) and `review_lessons` (between `reflect` and `spawn_children`) are Validator
+- **Spec and lessons are read too.** `review_spec` (before `fetch_data`, which now
+  follows the review, then `mark_quantified`) and `review_lessons` (between `reflect` and `spawn_children`) are Validator
   steps through the inbox, logged in `spec_review.json` and `lessons_review.json`. Approval is of a
   hash computed by Hermes (the spec's rule fields; the lessons' content). Caps: more than 2 spec
   rewrites, or more than 1 lessons rewrite, stalls the driver and parks an approval. A dropped child

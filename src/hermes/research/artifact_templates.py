@@ -26,6 +26,7 @@ _JSON: dict[str, str] = {
   "timeframes": [
     "5m"
   ],
+  "sources": {"US500": "pepperstone"},
   "window": {"start": "YYYY-MM-DD first day the test needs", "end": "YYYY-MM-DD, at most the holdout start"},
   "data_needs": [],
   "entry": "buy when ... (every number here must be named below)",

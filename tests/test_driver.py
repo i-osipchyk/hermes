@@ -160,7 +160,7 @@ def test_a_dry_run_runs_no_role_and_changes_nothing(proj):
     assert proj.book.get(idea).status == "raw" and proj.run_log(idea) == []
 
     proj.driver.run(idea, max_steps=1)                                # spec written
-    assert [s["step"] for s in proj.driver.run(idea, dry_run=True).steps] == ["check_data"]
+    assert [s["step"] for s in proj.driver.run(idea, dry_run=True).steps] == ["review_spec"]
     assert proj.book.get(idea).status == "raw"                        # still nothing changed
 
 
@@ -232,14 +232,16 @@ def test_a_role_that_does_not_record_a_link_is_retried_then_parked(proj):
 # --- the data check between the spec and `quantified` -------------------------------
 
 
-def test_the_data_check_runs_between_the_spec_and_quantified_and_is_recorded(proj):
+def test_the_fetch_runs_after_the_spec_review_and_before_quantified_and_is_recorded(proj):
     idea = proj.idea()
     summary = proj.driver.run(idea, until="write_plan")
     assert summary.stopped == "until"
+    log = [r["step"] for r in proj.run_log(idea)]
+    assert log.index("write_spec") < log.index("review_spec") < log.index("fetch_data")
     assert [r["step"] for r in proj.run_log(idea) if r["role"] == "driver"] == [
-        "check_data", "fetch_data", "check_window", "mark_quantified"]
-    saved = json.loads((proj.cfg.ideas_dir / idea / "data_check.json").read_text())
-    assert saved["verdict"] == "ok" and saved["rows"][0]["state"] == "cached"
+        "fetch_data", "mark_quantified"]
+    saved = json.loads((proj.cfg.ideas_dir / idea / "data_report.json").read_text())
+    assert saved["verdict"] == "ok" and saved["rows"][0]["source"] == "pepperstone"
 
 
 def test_missing_credentials_park_an_owner_approval_and_answering_rechecks(proj):
@@ -269,18 +271,6 @@ def test_a_still_missing_credential_parks_again_instead_of_slipping_through(proj
     second = proj.driver.run(idea)
 
     assert second.stopped == "parked" and second.approval != first.approval
-
-
-def test_missing_capability_sends_the_idea_to_the_developer_with_the_gap_named(proj):
-    idea = proj.idea()
-    proj.data_verdict = "needs_infra"
-
-    proj.driver.run(idea, max_steps=2)
-
-    got = proj.book.get(idea)
-    assert got.status == "needs_infra"
-    assert got.failure["kind"] == "infra" and "unavailable" in got.failure["detail"]
-    assert proj.driver.next(idea).role == "developer"
 
 
 # --- the analysis the verdict rests on is run before it is read ---------------------

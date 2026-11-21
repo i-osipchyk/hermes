@@ -52,8 +52,9 @@ def _act(idea, store, **kw):
     return None if a is None else (a.role, a.step)
 
 
-_SEEN = {"instruments": ["XAUUSD"], "timeframes": ["1h"]}
 _WINDOW = {"start": "2012-01-01", "end": "2024-01-01"}
+_SOURCES = {"XAUUSD": "pepperstone"}
+_SEEN = {"instruments": ["XAUUSD"], "timeframes": ["1h"], "sources": _SOURCES, "window": _WINDOW}
 
 
 def _put(store, idea, name, **doc):
@@ -61,49 +62,67 @@ def _put(store, idea, name, **doc):
     (store.root / idea.id / name).write_text(json.dumps(doc))
 
 
-def test_a_raw_idea_needs_a_spec_then_data_then_the_full_fetch_then_the_window_check(book, store):
+def _report(store, idea, verdict="ok", **over):
+    _put(store, idea, "data_report.json",
+         **{"verdict": verdict, "errors": [], "rows": [], **_SEEN, **over})
+
+
+def _approve(store, idea):
+    from hermes.research.spec_review import record_spec_review
+    record_spec_review(store, idea.id, approved=True, objections=[], reviewer="v")
+
+
+def test_a_raw_idea_needs_a_spec_then_its_review_then_the_fetch_with_its_report(book, store):
     idea = _at(book, "raw")
     assert _act(idea, store) == ("researcher", "write_spec")
     store.write(idea.id, "spec", good_spec(), role="researcher")
-    assert _act(idea, store) == ("driver", "check_data")
-    _put(store, idea, "data_check.json", verdict="ok", rows=[], **_SEEN)
-    assert _act(idea, store) == ("driver", "fetch_data")
-    _put(store, idea, "data_fetch.json", rows=[], **_SEEN)
-    assert _act(idea, store) == ("driver", "check_window")
-    _put(store, idea, "data_window.json", verdict="ok", problems=[], window=_WINDOW, **_SEEN)
-    assert _act(idea, store) == ("validator", "review_spec")
+    assert _act(idea, store) == ("validator", "review_spec")      # sources are reviewed first
+    _approve(store, idea)
+    assert _act(idea, store) == ("driver", "fetch_data")          # then, and only then, fetched
+    _report(store, idea)
+    assert _act(idea, store) == ("researcher", "mark_quantified")
 
 
-def test_results_for_other_instruments_than_the_spec_names_are_not_trusted(book, store):
+def test_a_spec_that_names_no_source_is_written_again_before_anything_else(book, store):
+    idea = _at(book, "raw")
+    store.write(idea.id, "spec", good_spec(sources={}), role="researcher")
+    assert _act(idea, store) == ("researcher", "write_spec")
+    store.write(idea.id, "spec", good_spec(sources={"XAUUSD": "nowhere"}), role="researcher")
+    assert _act(idea, store) == ("researcher", "write_spec")
+
+
+@pytest.mark.parametrize("over", [
+    {"instruments": ["NAS100"]},
+    {"timeframes": ["5m"]},
+    {"sources": {"XAUUSD": "yfinance"}},
+    {"window": {"start": "2015-01-01", "end": "2024-01-01"}},
+])
+def test_a_report_for_another_spec_is_not_trusted(book, store, over):
     idea = _at(book, "raw")
     store.write(idea.id, "spec", good_spec(), role="researcher")
-    other = {"instruments": ["NAS100"], "timeframes": ["1h"]}
-    _put(store, idea, "data_check.json", verdict="ok", rows=[], **other)
-    assert _act(idea, store) == ("driver", "check_data")
-    _put(store, idea, "data_check.json", verdict="ok", rows=[], **_SEEN)
-    _put(store, idea, "data_fetch.json", rows=[], **other)
+    _approve(store, idea)
+    _report(store, idea, **over)
     assert _act(idea, store) == ("driver", "fetch_data")
-    _put(store, idea, "data_fetch.json", rows=[], **_SEEN)
-    _put(store, idea, "data_window.json", verdict="ok", problems=[], window=_WINDOW, **other)
-    assert _act(idea, store) == ("driver", "check_window")
+    _report(store, idea)
+    assert _act(idea, store) == ("researcher", "mark_quantified")
 
 
 def test_a_window_that_does_not_match_the_data_goes_back_to_the_researcher(book, store):
     idea = _at(book, "raw")
     store.write(idea.id, "spec", good_spec(), role="researcher")
-    _put(store, idea, "data_check.json", verdict="ok", rows=[], **_SEEN)
-    _put(store, idea, "data_fetch.json", rows=[], **_SEEN)
-    _put(store, idea, "data_window.json", verdict="spec_mismatch", problems=["x"],
-         window=_WINDOW, **_SEEN)
+    _approve(store, idea)
+    _report(store, idea, "spec_mismatch", errors=[{"kind": "spec_mismatch", "detail": "x"}])
     assert _act(idea, store) == ("researcher", "write_spec")
 
 
-def test_a_failed_data_check_is_run_again_not_trusted(book, store):
+@pytest.mark.parametrize("verdict", ["owner_action", "fetch_failed"])
+def test_a_report_that_blocks_for_setup_or_network_is_fetched_again_not_trusted(
+        book, store, verdict):
     idea = _at(book, "raw")
     store.write(idea.id, "spec", good_spec(), role="researcher")
-    (store.root / idea.id).mkdir(parents=True, exist_ok=True)
-    (store.root / idea.id / "data_check.json").write_text('{"verdict": "owner_action"}')
-    assert _act(idea, store) == ("driver", "check_data")
+    _approve(store, idea)
+    _report(store, idea, verdict, errors=[{"kind": "credentials", "detail": "x"}])
+    assert _act(idea, store) == ("driver", "fetch_data")
 
 
 def test_a_book_idea_with_a_spec_but_no_link_needs_a_source_before_it_is_quantified(book, store):
@@ -111,7 +130,7 @@ def test_a_book_idea_with_a_spec_but_no_link_needs_a_source_before_it_is_quantif
     store.write(idea.id, "spec", good_spec(), role="researcher")
     assert _act(idea, store) == ("researcher", "write_spec")
     book.update(idea.id, links=["https://ssrn.com/x"])
-    assert _act(book.get(idea.id), store) == ("driver", "check_data")
+    assert _act(book.get(idea.id), store) == ("validator", "review_spec")
 
 
 def test_a_quantified_idea_walks_plan_review_strategy_and_coding(book, store, tmp_path):
@@ -152,7 +171,7 @@ def test_testing_runs_the_unrun_variants_then_asks_the_validator(book, store):
     store.write(idea.id, "plan", good_plan(), role="quant")
     store.approve_plan(idea.id, reviewer="v", role="validator")
     assert _act(idea, store) == ("driver", "fetch_data")           # the data is warmed first
-    (store.root / idea.id / "data_fetch.json").write_text('{"rows": []}')
+    _report(store, idea)
     assert _act(idea, store) == ("quant", "run_variants")
     assert _act(idea, store, ran_variants={"v0", "v1"}) == ("quant", "run_variants")
     assert _act(idea, store, ran_variants={"v0", "v1", "v2"}) == ("validator", "validate")
@@ -204,7 +223,7 @@ def test_next_action_is_pure_and_resumes_from_what_is_on_disk(book, store):
     first = next_action(idea, store)
     assert next_action(idea, store) == first and isinstance(first, Action)
     store.write(idea.id, "spec", good_spec(), role="researcher")   # "a crash", then a new call
-    assert next_action(idea, store).step == "check_data"
+    assert next_action(idea, store).step == "review_spec"
     assert first.produces == ("spec.json",)
 
 
@@ -299,13 +318,11 @@ def test_the_status_report_gathers_the_queue(tmp_path, book, store):
 
 
 def _spec_checked(book, store):
-    """A raw idea whose spec has passed every deterministic check."""
+    """A raw idea whose spec is valid and whose data was fetched cleanly."""
     from hermes.research.spec_review import record_spec_review  # noqa: F401
     idea = _at(book, "raw")
     store.write(idea.id, "spec", good_spec(), role="researcher")
-    _put(store, idea, "data_check.json", verdict="ok", rows=[], **_SEEN)
-    _put(store, idea, "data_fetch.json", rows=[], **_SEEN)
-    _put(store, idea, "data_window.json", verdict="ok", problems=[], window=_WINDOW, **_SEEN)
+    _report(store, idea)
     return idea
 
 

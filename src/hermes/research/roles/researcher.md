@@ -19,8 +19,13 @@ other path, and `research/` is never edited by hand otherwise.
 - **write_spec:** unambiguous entry/exit/sizing; every number you invent goes in `invented_numbers`
   with a reason; a look-ahead statement; a falsifier that names a result that would kill the idea.
   `instruments` are the tickers you would pass to `hermes run --symbol`, `timeframes` the bars the
-  rules need, `window` the first and last day (ISO) the test needs, `end` at most the holdout start;
-  the driver fetches the full history and checks it covers the window before the idea goes on.
+  rules need, `window` the first and last day (ISO) the test needs, `end` at most the holdout start.
+  `sources` maps each instrument to the data source it is fetched from: choose from
+  `data.sources` in your context pack (each entry says what it is for and which timeframes it
+  serves). The spec is refused if a source is missing, unknown or does not serve the timeframe;
+  the Validator reviews your choice with the rest, and only then does the driver fetch the full
+  history and check it covers the window (`data.report` shows the last result, with the errors
+  to fix if the data could not give the window).
   Every idea needs a source link and the step is not accepted without one: if the idea has none,
   find the paper, book or data page it comes from (web search) and record it with
   `hermes ideas set <idea> --link <url>`. Link what actually supports the claim; if you cannot find

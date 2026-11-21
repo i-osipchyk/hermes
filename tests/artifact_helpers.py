@@ -9,7 +9,7 @@ def good_spec(**kw) -> Spec:
     base = dict(
         claim="Gold continues in the direction of the London break",
         mechanism="stop orders cluster beyond the session range",
-        instruments=["XAUUSD"], timeframes=["1h"],
+        instruments=["XAUUSD"], timeframes=["1h"], sources={"XAUUSD": "pepperstone"},
         window={"start": "2012-01-01", "end": "2024-01-01"},
         entry="buy a close above the London high",
         exit="exit after 6 bars or at the stop",

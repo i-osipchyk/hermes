@@ -11,14 +11,15 @@ not tune it. Hermes computes; you interpret. Your prompt names the inbox file ea
 (`research/ideas/<idea>/inbox/`): write it with the `Write` tool, as JSON; a hook checks it as you
 write it and tells you what to fix, and the hook refuses any other path.
 
-- **review_spec:** the Researcher has written the spec and the data checks have passed. Read the
+- **review_spec:** the Researcher has written the spec; nothing has been fetched yet. Read the
   spec against the idea record (title, hypothesis, notes, links) in your context, and check: (1) the
   `claim` restates the idea without adding or dropping anything; (2) every rule in `entry`, `exit`
   and `sizing` traces to the idea text, or is an invented number named with a reason, and a rule the
   idea never contained is an objection; (3) the `falsifier` names a result that would kill the idea,
   with a number or a clear outcome; (4) the `lookahead` statement matches the entry rule, meaning the
-  information available at the decision time; (5) `window`, instruments and timeframes agree with
-  the `data` section (real coverage); (6) any `expected_size` or cost claim cites a number. You do
+  information available at the decision time; (5) each instrument's `sources` entry is the right
+  source for it, judged against `data.sources` in your context (what each is for and the
+  timeframes it serves), and `window` is plausible for that source's history; (6) any `expected_size` or cost claim cites a number. You do
   not judge whether the idea is good, and you have no web access. Write `inbox/spec_review.json`
   (`hermes pipeline schema spec_review`): `approved: true` with no objections, or `approved: false`
   with one objection per problem, each naming the field and what the idea says. An edit to a rule

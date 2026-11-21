@@ -1258,8 +1258,7 @@ def _pipeline_run(args: argparse.Namespace, action: str) -> int:
         approvals_file=Path(args.approvals_file), thesis_file=Path(args.thesis_file),
         runs_dir=Path(args.runs_dir) if args.runs_dir else None,
         strategies_dir=Path(args.dir), repo=Path.cwd(),
-        max_steps=1 if action == "step" else args.max_steps,
-        probe=not getattr(args, "no_probe", False))
+        max_steps=1 if action == "step" else args.max_steps)
     from .research.progress import Progress
     progress = Progress(cfg.ideas_dir, stream=None if args.quiet else sys.stderr)
     driver = Driver(cfg, _aim_hooks(_make_runner(), cfg), devflow=_devflow(args), progress=progress)
@@ -1843,8 +1842,6 @@ def build_parser() -> argparse.ArgumentParser:
         if name in ("run", "step"):
             q.add_argument("--quiet", action="store_true",
                            help="no progress on stderr (pipeline.log is still written)")
-            q.add_argument("--no-probe", action="store_true",
-                           help="skip the one-week fetch that confirms the spec's data exists")
         if name == "run":
             q.add_argument("--until", metavar="STEP", help="stop before this step")
             q.add_argument("--max-steps", type=int, default=40)

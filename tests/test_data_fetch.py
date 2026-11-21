@@ -1,4 +1,5 @@
-"""The data is fetched by the driver, before the Quant starts. The first `hermes run` of an idea
+"""The data is fetched by the driver, after the spec review has approved the sources and before
+the Quant starts. The first `hermes run` of an idea
 freezes the holdout, and to place the cut it reads an instrument's whole history (12 years of 5m
 bars for an index CFD is ~740k bars and many minutes). Done inside an agent step, the agent polled
 for it with every turn costing tokens, against a 30-minute timeout, and a dead terminal lost the
@@ -8,7 +9,8 @@ import json
 
 import pytest
 
-from hermes.research.data_fetch import cache_progress, warm_rows
+from hermes.research.artifacts import Spec
+from hermes.research.data_fetch import cache_progress, sources_of, warm_rows
 from tests.pipeline_helpers import Project
 
 
@@ -27,15 +29,72 @@ def _to_testing(proj):
 # --- when it runs ------------------------------------------------------------------------
 
 
-def test_the_fetch_runs_at_the_spec_stage_after_the_data_check(proj):
+def _report(proj, idea):
+    return json.loads((proj.cfg.ideas_dir / idea / "data_report.json").read_text())
+
+
+def test_the_fetch_runs_after_the_spec_review_and_writes_one_report(proj):
     idea = proj.idea()
     proj.driver.run(idea, until="mark_quantified")
     assert proj.book.get(idea).status == "raw"
     act = proj.driver.next(idea)
     assert (act.role, act.step) == ("researcher", "mark_quantified")
-    saved = json.loads((proj.cfg.ideas_dir / idea / "data_fetch.json").read_text())
+    steps = [c["step"] for c in proj.runner.calls]
+    assert steps.index("review_spec") < len(steps)              # the Validator read the sources
+    assert proj.fetched == [("pepperstone", "XAUUSD", "1h")]    # the spec's source, nothing else
+    saved = _report(proj, idea)
+    assert saved["verdict"] == "ok" and saved["errors"] == []
     assert saved["rows"][0]["instrument"] == "XAUUSD" and saved["rows"][0]["holdout_start"]
     assert saved["rows"][0]["first"] and saved["instruments"] == ["XAUUSD"]
+    assert saved["sources"] == {"XAUUSD": "pepperstone"} and saved["window"]
+    assert not (proj.cfg.ideas_dir / idea / "data_check.json").exists()
+
+
+def test_nothing_is_fetched_before_the_spec_review_approves(proj):
+    idea = proj.idea()
+    proj.driver.run(idea, until="review_spec")
+    assert proj.fetched == []
+    assert not (proj.cfg.ideas_dir / idea / "data_report.json").exists()
+
+
+def test_missing_credentials_are_caught_before_anything_is_downloaded(proj):
+    proj.data_verdict = "owner_action"
+    idea = proj.idea()
+    summary = proj.driver.run(idea, until="mark_quantified")
+    assert summary.stopped == "parked" and "CTRADER_ACCOUNT_ID" in summary.detail
+    assert proj.fetched == []
+    saved = _report(proj, idea)
+    assert saved["verdict"] == "owner_action" and saved["rows"] == []
+    assert saved["errors"][0]["kind"] == "credentials"
+    proj.data_verdict = "ok"                      # the owner sets them, then approves a retry
+    proj.approvals.answer(summary.approval, "approved", "credentials set")
+    proj.driver.run(idea, until="mark_quantified")
+    assert proj.fetched and _report(proj, idea)["verdict"] == "ok"
+
+
+def test_a_history_too_short_to_hold_out_rejects_the_idea_with_the_report_as_evidence(proj):
+    proj.fetch_row = {"holdout_start": None, "bars": 50, "first": "2025-01-01T00:00:00+00:00",
+                      "last": "2025-02-01T00:00:00+00:00"}
+    idea = proj.idea()
+    proj.driver.run(idea, until="mark_quantified")
+    assert proj.book.get(idea).status == "rejected"
+    assert proj.book.get(idea).failure["kind"] == "data_limit"
+    assert "too_short" in {e["kind"] for e in _report(proj, idea)["errors"]}
+
+
+def test_data_that_starts_after_the_window_goes_back_to_the_researcher(proj):
+    proj.fetch_row = {**proj.fetch_row, "first": "2020-01-01T00:00:00+00:00"}
+    idea = proj.idea()
+    summary = proj.driver.run(idea, until="mark_quantified")
+    saved = _report(proj, idea)
+    assert saved["verdict"] == "spec_mismatch"
+    assert saved["errors"][0]["instrument"] == "XAUUSD"
+    # the Researcher was sent back with the problem; the scripted one rewrites the same window,
+    # which is refused, so the run stalls for the owner rather than looping
+    writes = [c for c in proj.runner.calls if c["step"] == "write_spec"]
+    assert len(writes) >= 2
+    assert any("does not fit the spec's window" in w["prompt"] for w in writes[1:])
+    assert summary.stopped == "stalled"
 
 
 def test_testing_does_not_fetch_again_once_the_spec_stage_has(proj):
@@ -49,9 +108,19 @@ def test_testing_does_not_fetch_again_once_the_spec_stage_has(proj):
 def test_an_idea_in_testing_with_no_fetch_on_record_still_fetches_first(proj):
     """In flight before the fetch moved to the spec stage: it must not stall."""
     idea = _to_testing(proj)
-    (proj.cfg.ideas_dir / idea / "data_fetch.json").unlink()
+    (proj.cfg.ideas_dir / idea / "data_report.json").unlink()
     act = proj.driver.next(idea)
     assert (act.role, act.step) == ("driver", "fetch_data")
+
+
+def test_an_idea_that_fetched_under_the_old_files_is_not_fetched_again(proj):
+    """Ideas in flight before the report existed have data_fetch.json and no data_report.json."""
+    idea = _to_testing(proj)
+    d = proj.cfg.ideas_dir / idea
+    (d / "data_fetch.json").write_text(json.dumps({"rows": _report(proj, idea)["rows"]}))
+    (d / "data_report.json").unlink()
+    act = proj.driver.next(idea)
+    assert (act.role, act.step) == ("quant", "run_variants")
 
 
 def test_the_fetch_is_not_repeated_on_a_resume(proj):
@@ -68,7 +137,7 @@ def test_the_step_is_narrated_with_what_it_did(proj):
     assert "fetch_data" in log and "XAUUSD" in log and "holdout starts" in log
 
 
-def test_a_fetch_that_fails_stalls_and_a_rerun_after_the_approval_tries_again(proj):
+def test_a_fetch_that_fails_is_recorded_stalls_and_a_rerun_after_the_approval_tries_again(proj):
     idea = proj.idea()
     proj.driver.run(idea, until="fetch_data")
     proj.fetch_error = RuntimeError("connection reset")
@@ -76,49 +145,48 @@ def test_a_fetch_that_fails_stalls_and_a_rerun_after_the_approval_tries_again(pr
     summary = proj.driver.run(idea, max_steps=1)
 
     assert summary.stopped == "stalled" and "connection reset" in summary.detail
-    assert not (proj.cfg.ideas_dir / idea / "data_fetch.json").exists()
+    saved = _report(proj, idea)                       # the failure is on file, not just in the log
+    assert saved["verdict"] == "fetch_failed" and saved["errors"][0]["kind"] == "fetch_failed"
+    assert "connection reset" in saved["errors"][0]["detail"]
+    assert proj.book.get(idea).status == "awaiting_approval"
     proj.fetch_error = None
     proj.approvals.answer(summary.approval, "approved", "network is back")
     proj.driver.run(idea, max_steps=1)
-    assert (proj.cfg.ideas_dir / idea / "data_fetch.json").exists()
+    assert _report(proj, idea)["verdict"] == "ok"
 
 
-def test_an_idea_with_no_known_source_is_not_blocked(tmp_path):
-    """Legacy and manual ideas have no data_check rows with a source: nothing to warm."""
-    from hermes.research.artifacts import ArtifactStore
-    from hermes.research.ideas import IdeaBook
-
-    book = IdeaBook(tmp_path / "ideas.json", holdout_dir=tmp_path / "ideas")
-    idea = book.add("x", source="discretionary")
-    (tmp_path / "ideas" / idea.id).mkdir(parents=True)
-    (tmp_path / "ideas" / idea.id / "data_check.json").write_text(
-        json.dumps({"verdict": "ok", "rows": [{"instrument": "A", "timeframe": "1d",
-                                               "state": "unprobed", "source": ""}]}))
-    assert warm_rows(tmp_path / "ideas", idea.id, warm=lambda *a: pytest.fail("fetched")) == []
-    assert ArtifactStore(tmp_path / "ideas") is not None
+def test_an_older_spec_with_no_sources_gets_them_from_the_old_data_check(tmp_path):
+    ideas = tmp_path / "ideas"
+    (ideas / "i1").mkdir(parents=True)
+    (ideas / "i1" / "data_check.json").write_text(json.dumps({"verdict": "ok", "rows": [
+        {"instrument": "A", "timeframe": "1d", "state": "unprobed", "source": ""},
+        {"instrument": "B", "timeframe": "1d", "state": "cached", "source": "yfinance"}]}))
+    assert sources_of(Spec(instruments=["A", "B"]), ideas, "i1") == {"B": "yfinance"}
+    assert sources_of(Spec(instruments=["A"], sources={"A": "binance"}), ideas, "i1") == {
+        "A": "binance"}
 
 
 # --- the pieces --------------------------------------------------------------------------
 
 
-def test_each_source_instrument_and_timeframe_is_warmed_once(tmp_path):
-    ideas = tmp_path / "ideas"
-    (ideas / "i1").mkdir(parents=True)
-    rows = [{"instrument": "US500", "timeframe": "5m", "state": "probed", "source": "pepperstone"},
-            {"instrument": "US500", "timeframe": "5m", "state": "probed", "source": "pepperstone"},
-            {"instrument": "NAS100", "timeframe": "5m", "state": "cached", "source": "pepperstone"}]
-    (ideas / "i1" / "data_check.json").write_text(json.dumps({"verdict": "ok", "rows": rows}))
+def test_each_source_instrument_and_timeframe_is_warmed_once_from_the_specs_source():
+    spec = Spec(instruments=["US500", "NAS100", "US500"], timeframes=["5m", "5m"])
     seen = []
 
     def warm(source, ticker, tf):
         seen.append((source, ticker, tf))
         return {"holdout_start": "2025-01-01T00:00:00+00:00", "bars": 10}
 
-    out = warm_rows(ideas, "i1", warm=warm)
+    out = warm_rows(spec, {"US500": "pepperstone", "NAS100": "pepperstone"}, warm=warm)
 
     assert seen == [("pepperstone", "US500", "5m"), ("pepperstone", "NAS100", "5m")]
     assert [r["instrument"] for r in out] == ["US500", "NAS100"]
     assert all("seconds" in r for r in out)
+
+
+def test_an_instrument_with_no_source_is_not_warmed():
+    spec = Spec(instruments=["A"], timeframes=["1d"])
+    assert warm_rows(spec, {}, warm=lambda *a: pytest.fail("fetched")) == []
 
 
 def test_cache_progress_reads_how_far_a_fetch_has_got(tmp_path):

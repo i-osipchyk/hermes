@@ -49,7 +49,7 @@ def test_status_shows_the_queue_and_each_ideas_next_step(lab, capsys):
 def test_write_then_status_advances_the_idea_without_any_agent(lab, capsys):
     idea = _add(lab, capsys)
     assert _run(lab, capsys, "write", idea, "spec", "--file", _file(lab, "s", good_spec()))[0] == EXIT_OK
-    assert _run(lab, capsys, "status")[1]["open"][0]["next_action"]["step"] == "check_data"
+    assert _run(lab, capsys, "status")[1]["open"][0]["next_action"]["step"] == "review_spec"
 
 
 def test_write_reads_the_artifact_from_stdin_so_a_role_without_file_tools_can_write(
@@ -63,7 +63,7 @@ def test_write_reads_the_artifact_from_stdin_so_a_role_without_file_tools_can_wr
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(asdict(good_spec()))))
     code, d, _ = _run(lab, capsys, "write", idea, "spec", "--file", "-")
     assert code == EXIT_OK and Path(d["path"]).exists()
-    assert _run(lab, capsys, "status")[1]["open"][0]["next_action"]["step"] == "check_data"
+    assert _run(lab, capsys, "status")[1]["open"][0]["next_action"]["step"] == "review_spec"
 
 
 def test_amend_plan_reads_stdin_too(lab, capsys, monkeypatch):

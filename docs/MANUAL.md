@@ -149,12 +149,18 @@ illegal edge raises, and there is no `--force`.
   (a file, a URL, the cache), goes back to the Quant; `lookahead.json` keeps each result. `passed`
   means the decisions did not change, not that the file is clean; a universe strategy or one with no
   trades is `not_measured`.
-- `quantified` needs a valid `spec.json` (with a `window`) and the data steps behind it: the driver runs
-  `check_data`, then `fetch_data` (the whole history, which freezes the holdout), then `check_window`.
-  A window the data cannot cover goes back to the Researcher; a history too short for a holdout
-  rejects the idea (`data_limit`) before a Quant is spent. Then the Validator reads the spec against
-  the idea (`review_spec`, `spec_review.json`): an objection sends it back to `write_spec`, and
-  after two rewrites the driver parks an approval. After a verdict, `review_lessons` checks
+- `quantified` needs a valid `spec.json` (with a `window`, and a `sources` entry per instrument
+  naming the data source: the Researcher picks from the catalogue in its context pack, and the spec
+  is refused if the source is unknown or does not serve the timeframe), then the Validator reads the
+  spec, sources included, against the idea (`review_spec`), and only then the driver runs
+  `fetch_data`: a preflight (credentials and modules, offline: missing setup parks an owner
+  approval and nothing is downloaded), the whole history from the spec's sources (which freezes
+  the holdout), and a window check, all recorded in `data_report.json` (`verdict`, typed `errors`,
+  per-instrument `rows`). Anything but `ok` blocks: a window the data cannot cover goes back to the
+  Researcher (and the spec is reviewed again); a history too short for a holdout rejects the idea
+  (`data_limit`) before a Quant is spent; a failed download stalls, and the next run resumes from
+  the cache. A review objection sends the spec back to `write_spec`, and after two rewrites the
+  driver parks an approval. After a verdict, `review_lessons` checks
   `lessons.json` against the numbers and screens each proposed child (`keep` or `drop` with a
   reason) before `spawn_children`; one rewrite, then an approval is parked; `testing` needs a `plan.json` the Validator has
   approved and locked; `literature_done` needs a source link (`--link`) unless the source is

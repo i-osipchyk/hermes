@@ -116,7 +116,7 @@ def test_a_failed_fetch_is_retried_with_backoff_before_it_stalls(proj):
     proj.driver.fetcher = flaky
     proj.driver.run(idea, max_steps=1)
 
-    assert (proj.cfg.ideas_dir / idea / "data_fetch.json").exists()
+    assert (proj.cfg.ideas_dir / idea / "data_report.json").exists()
     assert state["n"] == 3 and proj.sleeps == [15.0, 60.0]
 
 
