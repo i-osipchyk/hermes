@@ -314,7 +314,7 @@ class Driver:
             if n > MAX_SPEC_ROUNDS:
                 return self._stall(idea_id, act, [
                     f"the spec review did not converge: {n} rounds of objections; "
-                    "read spec_review.json and decide"], n, t0)
+                    "read reviews.jsonl and decide"], n, t0)
         if act.step == "reflect" and self._lessons_objected(idea_id):
             n = lessons_rounds(self.store, idea_id)
             if n > MAX_LESSON_ROUNDS:

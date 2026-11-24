@@ -19,7 +19,11 @@ write it and tells you what to fix, and the hook refuses any other path.
   with a number or a clear outcome; (4) the `lookahead` statement matches the entry rule, meaning the
   information available at the decision time; (5) each instrument's `sources` entry is the right
   source for it, judged against `data.sources` in your context (what each is for and the
-  timeframes it serves), and `window` is plausible for that source's history; (6) any `expected_size` or cost claim cites a number. You do
+  timeframes it serves), and `window` is plausible for that source's history; (6) any `expected_size` or cost claim cites a number; (7) each open axis in `axes`: the `reason` follows
+  from the `mechanism`, and the axis does not change what the claim is about (an alternative that
+  would make it a different idea is an objection); (8) each entry in `fixed`: the `why` cites the
+  idea text, and an axis fixed only to limit the work is an objection, as is a spec with no open
+  axis at all, since the loop then has nothing to propose. You do
   not judge whether the idea is good, and you have no web access. Write `inbox/spec_review.json`
   (`hermes pipeline schema spec_review`): `approved: true` with no objections, or `approved: false`
   with one objection per problem, each naming the field and what the idea says. An edit to a rule

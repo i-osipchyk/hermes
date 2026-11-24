@@ -62,7 +62,7 @@ def _build(lab, idea=None):
 
 def test_the_pack_has_every_section_the_iteration_needs(lab):
     ctx = _build(lab)
-    assert list(ctx) == ["idea", "spec", "data", "plan", "plan_reviews", "spec_reviews",
+    assert list(ctx) == ["idea", "spec", "data", "axes", "plan", "plan_reviews", "spec_reviews",
                          "lessons_reviews", "code_review",
                          "code_state",
                          "lookahead",
@@ -71,6 +71,11 @@ def test_the_pack_has_every_section_the_iteration_needs(lab):
     assert ctx["spec"]["falsifier"]
     assert ctx["validation"]["verdict"] == "continue"
     assert ctx["holdout"] == {"state": "none"}
+
+
+def test_the_pack_names_the_axes_a_spec_may_open_and_the_one_that_is_always_fixed(lab):
+    axes = _build(lab)["axes"]
+    assert "entry" in axes["choose_from"] and axes["always_fixed"] == ["instrument"]
 
 
 def test_the_pack_lists_the_plan_review_history(lab):

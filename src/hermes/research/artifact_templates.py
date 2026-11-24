@@ -24,7 +24,8 @@ _JSON: dict[str, str] = {
     "US500"
   ],
   "timeframes": [
-    "5m"
+    "5m",
+    "15m"
   ],
   "sources": {"US500": "pepperstone"},
   "window": {"start": "YYYY-MM-DD first day the test needs", "end": "YYYY-MM-DD, at most the holdout start"},
@@ -55,6 +56,16 @@ _JSON: dict[str, str] = {
       "name": "hold",
       "value": 6
     }
+  ],
+  "axes": [
+    {"axis": "entry", "reason": "why a different entry mechanism is worth trying, from the mechanism"},
+    {"axis": "timeframe", "reason": "why", "options": ["15m"]}
+  ],
+  "fixed": [
+    {"axis": "instrument", "why": "always fixed: the claim names it (another instrument is another idea)"},
+    {"axis": "exit", "why": "what in the idea text fixes it"},
+    {"axis": "regime_filter", "why": "what in the idea text fixes it"},
+    {"axis": "horizon", "why": "what in the idea text fixes it"}
   ]
 }
 ''',

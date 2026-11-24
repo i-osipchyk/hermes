@@ -45,8 +45,9 @@ the reset.
   status — see [phase-3-memory-and-state-plan.md](phase-3-memory-and-state-plan.md)). Old records
   stay valid and are backfilled lazily when next touched.
 - Per-idea artifacts live in `research/ideas/<id>/` and are committed like `ideas.json`:
-  `spec.json`, `plan.json` (the pre-registered test plan), `trials.json`, `validation.json`,
-  `lessons.json`, `holdout.json`, `reads.jsonl`, `violations.jsonl` (holdout read attempts, ADR-0019), and the driver's `data_report.json`
+  `spec.json` (from schema 2 it also declares the explorable axes), `plan.json` (the pre-registered
+  test plan), `reviews.jsonl` (the Validator's append-only readings; the spec review so far),
+  `trials.json`, `validation.json`, `lessons.json`, `holdout.json`, `reads.jsonl`, `violations.jsonl` (holdout read attempts, ADR-0019), and the driver's `data_report.json`
   (before `quantified`, after the spec review: preflight the spec's `sources`, fetch the full
   history, confirm it covers the spec's `window`; older ideas have `data_check.json`,
   `data_fetch.json` and `data_window.json` instead, still read). Anything an iteration needs to know about what
@@ -65,6 +66,15 @@ the loop stopped on a rule before diagnosing, and it never dug into trade-level 
   asset class, timeframe, holding horizon — a parameter nudge is not an axis), what it tests, and
   which result would change the decision. The Validator reviews it and rejects plans whose
   variants are mostly one cluster.
+- **Direction (decided 2026-11-24, in effect when the variant loop replaces the plan):** the plan
+  goes. The spec declares the axes instead: each of entry, exit, regime filter, timeframe and
+  holding horizon is either *open* (`axes`, with a reason drawn from the mechanism, and `options`
+  for a timeframe, which must also be in `timeframes` so they are fetched) or *fixed* (`fixed`, with
+  a `why` citing the idea). The instrument is always fixed: another instrument is another idea,
+  which the owner approves. The Validator reads both lists in `review_spec`. After the first run
+  the Quant proposes each next variant from the results, on one open axis, and the driver allows
+  an axis at most twice. Until the loop exists the plan stage still runs and the axes are
+  declared but not consumed.
 - Hermes computes return correlation and trade overlap between a new variant and earlier ones;
   above ~0.9 it counts as the same **trial cluster** and is flagged "step too small".
 - Sweeps and diagnostics are free; a **trial** is only a run that is a candidate for selection.
@@ -89,8 +99,11 @@ the loop stopped on a rule before diagnosing, and it never dug into trade-level 
   reads results and lessons, rewrites `research/thesis.md`, and proposes hypotheses that enter the
   backlog with `informed_by` set. Manual priority from the owner always goes first.
 - The spec is read by the Validator against the idea before `quantified` (`review_spec`), and the
-  lessons are read against the numbers before children are queued (`review_lessons`). Each is an
-  append-only log keyed by a hash Hermes computes (`reviews.py`), so an edit is read again.
+  lessons are read against the numbers before children are queued (`review_lessons`). The spec
+  review is an entry in the idea's append-only `reviews.jsonl` (`{kind, iteration, round, subject,
+  verdict, objections}`; `reviews.py`): it counts only while `subject`, the hash Hermes computes
+  over the spec's rule fields, matches the spec as it stands, so an edit is read again. The
+  lessons review still has its own file until it moves into the log.
 - Reflection writes `lessons.json` and may add child ideas, deduped against rejected ones, minus
   those the Validator dropped with a reason; children
   inherit `parent` and `informed_by`, so deflation counts the parent's trials automatically.

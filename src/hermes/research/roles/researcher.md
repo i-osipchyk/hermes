@@ -26,6 +26,15 @@ other path, and `research/` is never edited by hand otherwise.
   the Validator reviews your choice with the rest, and only then does the driver fetch the full
   history and check it covers the window (`data.report` shows the last result, with the errors
   to fix if the data could not give the window).
+  **Axes.** The spec also says what later variants may change, because after the first run the
+  Quant proposes the next variant from the results, one axis at a time (each axis at most twice).
+  `context.axes.choose_from` lists them: entry, exit, regime_filter, instrument, timeframe,
+  horizon. Put each in exactly one place: `axes` (open: a `reason` drawn from the mechanism) or
+  `fixed` (a `why` that cites the idea text). Open an axis when the mechanism gives a real reason to
+  try an alternative; fix it only when the idea says so, never to save work. The instrument is
+  always fixed: another instrument is another idea. An open `timeframe` axis lists `options`, and
+  every option must also be in `timeframes`, so it is fetched with the rest. Choosing an axis is
+  not choosing a parameter: a parameter nudge (10 to 12) is never an axis.
   Every idea needs a source link and the step is not accepted without one: if the idea has none,
   find the paper, book or data page it comes from (web search) and record it with
   `hermes ideas set <idea> --link <url>`. Link what actually supports the claim; if you cannot find

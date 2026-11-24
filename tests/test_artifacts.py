@@ -39,8 +39,8 @@ def store(tmp_path):
 def test_an_artifact_round_trips_and_carries_a_schema_version(store):
     store.write("i1", "spec", good_spec(), role="researcher")
     got = store.read("i1", "spec")
-    assert got == good_spec() and got.schema_version == 1
-    assert json.loads((store.root / "i1" / "spec.json").read_text())["schema_version"] == 1
+    assert got == good_spec() and got.schema_version == 2
+    assert json.loads((store.root / "i1" / "spec.json").read_text())["schema_version"] == 2
 
 
 def test_a_missing_artifact_reads_as_none(store):
@@ -406,3 +406,64 @@ def test_plan_rounds_counts_the_objections(store):
     store.write("i1", "plan", good_plan(), role="quant")
     store.approve_plan("i1", reviewer="v1", role="validator")
     assert plan_rounds(store, "i1") == 2
+
+
+# --- explorable axes (spec schema 2) --------------------------------------------
+
+
+def test_every_axis_is_either_open_or_fixed_exactly_once():
+    spec = good_spec(axes=[{"axis": "entry", "reason": "r"}], fixed=[
+        {"axis": "exit", "why": "w"}, {"axis": "instrument", "why": "w"},
+        {"axis": "timeframe", "why": "w"}, {"axis": "horizon", "why": "w"}])
+    assert any("regime_filter" in p for p in validate_spec(spec))          # missing from both
+    both = good_spec(axes=[{"axis": "entry", "reason": "r"}, {"axis": "exit", "reason": "r"}])
+    assert any("exit" in p and "both" in p for p in validate_spec(both))
+
+
+def test_an_unknown_or_nudge_axis_is_refused():
+    spec = good_spec(axes=[{"axis": "entry", "reason": "r"}, {"axis": "threshold", "reason": "r"}])
+    assert any("threshold" in p for p in validate_spec(spec))
+
+
+def test_the_instrument_is_always_fixed():
+    spec = good_spec(
+        axes=[{"axis": "instrument", "reason": "r"}, {"axis": "entry", "reason": "r"}],
+        fixed=[{"axis": a, "why": "w"} for a in ("exit", "regime_filter", "timeframe", "horizon")])
+    assert any("instrument" in p and "fixed" in p for p in validate_spec(spec))
+
+
+def test_every_axis_needs_its_reason():
+    spec = good_spec(axes=[{"axis": "entry", "reason": " "}, {"axis": "regime_filter",
+                                                              "reason": "r"}])
+    assert any("entry" in p and "reason" in p for p in validate_spec(spec))
+    fixed = good_spec(fixed=[{"axis": a, "why": ""} for a in ("exit", "instrument", "timeframe",
+                                                              "horizon")])
+    assert any("exit" in p and "why" in p for p in validate_spec(fixed))
+
+
+def test_an_open_timeframe_axis_names_options_the_spec_fetches():
+    fixed = [{"axis": a, "why": "w"} for a in ("exit", "instrument", "horizon")]
+    base = dict(timeframes=["1h", "4h"], fixed=fixed)
+    ok = good_spec(axes=[{"axis": "entry", "reason": "r"}, {"axis": "regime_filter", "reason": "r"},
+                         {"axis": "timeframe", "reason": "r", "options": ["4h"]}], **base)
+    assert validate_spec(ok) == []
+    none = good_spec(axes=[{"axis": "entry", "reason": "r"}, {"axis": "regime_filter", "reason": "r"},
+                           {"axis": "timeframe", "reason": "r"}], **base)
+    assert any("options" in p for p in validate_spec(none))
+    unfetched = good_spec(axes=[{"axis": "entry", "reason": "r"}, {"axis": "regime_filter",
+                                                                  "reason": "r"},
+                                {"axis": "timeframe", "reason": "r", "options": ["15m"]}], **base)
+    assert any("15m" in p for p in validate_spec(unfetched))
+
+
+def test_a_spec_written_before_axes_existed_stays_valid():
+    old = good_spec(axes=[], fixed=[], schema_version=1)
+    assert validate_spec(old) == []
+
+
+def test_editing_an_axis_makes_the_spec_unreviewed_again():
+    from hermes.research.spec_review import spec_hash
+    a = good_spec()
+    b = good_spec(axes=[{"axis": "entry", "reason": "a different reason"},
+                        {"axis": "regime_filter", "reason": "r"}])
+    assert spec_hash(a) != spec_hash(b)

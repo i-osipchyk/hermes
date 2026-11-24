@@ -41,6 +41,10 @@ SCHEMA_VERSION = 1
 PLAN_AXES = ("entry", "exit", "regime_filter", "instrument", "timeframe", "horizon")
 BASELINE_AXIS = "baseline"       # the rule as specified, nothing changed: what the rest are read against
 _NUDGE_AXES = ("param", "params", "parameter", "parameters", "threshold", "nudge", "tuning")
+# Specs from schema 2 declare which axes later variants may change. The instrument is never one
+# of them: another instrument is another idea, and the owner approves that.
+SPEC_SCHEMA_VERSION = 2
+OPEN_AXES = tuple(a for a in PLAN_AXES if a != "instrument")
 MAX_EXTENSIONS = 3
 MAX_PARAMETERS = 3
 
@@ -89,7 +93,9 @@ class Spec:
     falsifier: str = ""
     infra_needs: list[str] = field(default_factory=list)
     strategy_path: str = ""
-    schema_version: int = SCHEMA_VERSION
+    axes: list[dict] = field(default_factory=list)       # open: {axis, reason, options?}
+    fixed: list[dict] = field(default_factory=list)      # fixed by the hypothesis: {axis, why}
+    schema_version: int = SPEC_SCHEMA_VERSION
 
 
 @dataclass
@@ -169,16 +175,6 @@ class PlanReview:
 
 
 @dataclass
-class SpecReview:
-    """``spec_review.json`` — the Validator's reading of the spec against the idea, append-only:
-    ``{spec_hash, approved, objections, reviewer, at}``. ``spec_hash`` covers the rule fields
-    only (``spec_review.RULE_FIELDS``), computed by Hermes."""
-
-    reviews: list[dict] = field(default_factory=list)
-    schema_version: int = SCHEMA_VERSION
-
-
-@dataclass
 class LessonsReview:
     """``lessons_review.json`` — the Validator's reading of ``lessons.json`` against the numbers,
     append-only: ``{lessons_hash, approved, objections, children, reviewer, at}``. ``children`` is
@@ -190,7 +186,7 @@ class LessonsReview:
 
 _TYPES: dict[str, type] = {"spec": Spec, "plan": Plan, "validation": Validation,
                            "lessons": Lessons, "code_review": CodeReview,
-                           "plan_review": PlanReview, "spec_review": SpecReview,
+                           "plan_review": PlanReview,
                            "lessons_review": LessonsReview}
 _WRITERS: dict[str, tuple[str, ...]] = {
     "spec": ("researcher", "quant"),
@@ -199,7 +195,6 @@ _WRITERS: dict[str, tuple[str, ...]] = {
     "lessons": ("researcher",),
     "code_review": ("validator",),
     "plan_review": (),       # appended by the store itself; no agent edits the history
-    "spec_review": ("validator",),
     "lessons_review": ("validator",),
 }
 
@@ -484,6 +479,42 @@ def validate_spec(spec: Spec) -> list[str]:
     if len(spec.parameters) > MAX_PARAMETERS and not spec.extra_parameters_justification.strip():
         out.append(f"{len(spec.parameters)} parameters declared (target ≤ {MAX_PARAMETERS}): "
                    "justify them in extra_parameters_justification or drop some")
+    if spec.schema_version >= 2:
+        out.extend(_axis_problems(spec))
+    return out
+
+
+def _axis_problems(spec: Spec) -> list[str]:
+    """Every axis is open (with a reason) or fixed (with a why), once; the instrument is fixed;
+    an open timeframe axis names timeframes the spec already fetches."""
+    out: list[str] = []
+    opened = {str(a.get("axis", "")): a for a in spec.axes}
+    fixed = {str(a.get("axis", "")): a for a in spec.fixed}
+    for name in [*opened, *fixed]:
+        if name not in PLAN_AXES:
+            kind = "a parameter nudge, not an axis" if name in _NUDGE_AXES else "not an axis"
+            out.append(f"axis {name!r} is {kind} — the axes are {', '.join(PLAN_AXES)}")
+    for name in PLAN_AXES:
+        if name in opened and name in fixed:
+            out.append(f"axis {name} is in both axes and fixed: pick one")
+        elif name not in opened and name not in fixed:
+            out.append(f"axis {name} is in neither axes nor fixed: say whether later variants "
+                       "may change it")
+    if "instrument" in opened:
+        out.append("instrument must be fixed: another instrument is another idea, which the "
+                   "owner approves")
+    for name, a in opened.items():
+        if name in PLAN_AXES and not str(a.get("reason", "")).strip():
+            out.append(f"axes[{name}]: the reason is missing")
+    for name, a in fixed.items():
+        if name in PLAN_AXES and not str(a.get("why", "")).strip():
+            out.append(f"fixed[{name}]: the why is missing (cite the idea)")
+    if "timeframe" in opened:
+        options = [str(o) for o in opened["timeframe"].get("options") or []]
+        if not options:
+            out.append("axes[timeframe]: options is empty (the timeframes a variant may use)")
+        out.extend(f"axes[timeframe]: option {o} is not in timeframes, so it would not be "
+                   "fetched" for o in options if o not in spec.timeframes)
     return out
 
 

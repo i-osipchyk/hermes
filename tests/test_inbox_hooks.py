@@ -340,6 +340,8 @@ def test_a_spec_review_is_recorded_against_the_specs_rule_hash(lab, capsys, monk
     path.write_text(json.dumps({"approved": False, "objections": ["exit is not in the idea"]}))
     code, _ = _hook(lab, capsys, monkeypatch, "post", path, role="validator",
                     step="review_spec", idea=lab["id"])
-    review = lab["store"].read(lab["id"], "spec_review").reviews[0]
+    from hermes.research.reviews import ReviewLog
+    review = ReviewLog(lab["ideas"], lab["id"]).entries("spec")[0]
     assert code == 0 and not path.exists()
-    assert review["objections"] == ["exit is not in the idea"] and len(review["spec_hash"]) == 16
+    assert review["objections"] == ["exit is not in the idea"] and len(review["subject"]) == 16
+    assert review["verdict"] == "objected" and review["iteration"] is None

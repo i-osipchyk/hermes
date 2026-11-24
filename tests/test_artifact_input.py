@@ -82,6 +82,12 @@ def test_the_spec_example_names_the_fields_a_spec_needs():
     assert [p for p in validate_spec(spec) if "missing" in p] == []
 
 
+def test_the_spec_example_declares_its_axes_correctly():
+    spec = artifact_from_dict("spec", json.loads(TEMPLATES["spec"]))
+    assert spec.schema_version == 2
+    assert [p for p in validate_spec(spec) if "axes" in p or "axis" in p or "fixed" in p] == []
+
+
 def test_the_review_schemas_show_the_fields_the_inbox_reads():
     assert {"approved", "objections", "reviewer"} <= set(json.loads(TEMPLATES["plan_review"]))
     assert {"strategy", "approved", "objections", "reviewer"} <= set(

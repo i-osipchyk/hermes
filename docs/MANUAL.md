@@ -149,6 +149,12 @@ illegal edge raises, and there is no `--force`.
   (a file, a URL, the cache), goes back to the Quant; `lookahead.json` keeps each result. `passed`
   means the decisions did not change, not that the file is clean; a universe strategy or one with no
   trades is `not_measured`.
+- A spec from schema 2 also says what later variants may change: every axis (entry, exit,
+  regime_filter, instrument, timeframe, horizon) is in `axes` (open, with a reason; an open
+  `timeframe` lists `options` that are also in `timeframes`) or in `fixed` (with a why citing the
+  idea). The instrument is always fixed, and the Validator reads both lists with the rest. The
+  review is recorded in `research/ideas/<id>/reviews.jsonl`, against a hash of the spec's rule
+  fields: an edit is read again.
 - `quantified` needs a valid `spec.json` (with a `window`, and a `sources` entry per instrument
   naming the data source: the Researcher picks from the catalogue in its context pack, and the spec
   is refused if the source is unknown or does not serve the timeframe), then the Validator reads the

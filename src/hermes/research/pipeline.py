@@ -87,9 +87,9 @@ def next_action(idea: Any, store: Any, *, ran_variants: set[str] | None = None,
             return Action("researcher", "write_spec", ("spec.json",), ("a source link",))
         reviewed = spec_state(spec, store, idea.id)     # the sources are reviewed with the rules
         if reviewed == "objected":
-            return Action("researcher", "write_spec", ("spec_review.json",), ("spec.json",))
+            return Action("researcher", "write_spec", ("reviews.jsonl",), ("spec.json",))
         if reviewed == "pending":
-            return Action("validator", "review_spec", ("spec.json",), ("spec_review.json",))
+            return Action("validator", "review_spec", ("spec.json",), ("reviews.jsonl",))
         report = read_data_report(store.root, idea.id)
         if (not report_current(report, spec)       # fetched again unless it ended well or is the
                 or report["verdict"] in ("owner_action", "fetch_failed")):      # spec's to fix

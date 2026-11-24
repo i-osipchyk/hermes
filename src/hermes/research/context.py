@@ -14,9 +14,11 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from .artifacts import PLAN_AXES
 from .data_fetch import read_data_report
 from .lookahead_check import read_lookahead
 from .source_catalogue import catalogue_doc
+from .spec_review import spec_entries
 from .thesis import DEFAULT_THESIS_PATH, read_thesis
 
 HISTORY_TAIL = 5
@@ -35,7 +37,6 @@ def build_context(idea_id: str, *, book: Any, store: Any, ledger: Any, registry:
     validation = store.read(idea.id, "validation")
     code_review = store.read(idea.id, "code_review")
     plan_review = store.read(idea.id, "plan_review")
-    spec_review = store.read(idea.id, "spec_review")
     lessons_review = store.read(idea.id, "lessons_review")
     code_state_section = None
     if strategies_dir is not None and idea.strategy:
@@ -97,9 +98,10 @@ def build_context(idea_id: str, *, book: Any, store: Any, ledger: Any, registry:
         "spec": asdict(spec) if spec else None,
         "data": {"report": read_data_report(store.root, idea.id),
                  "sources": catalogue_doc()},          # what spec.sources may name, and when
+        "axes": {"choose_from": list(PLAN_AXES), "always_fixed": ["instrument"]},
         "plan": plan_section,
         "plan_reviews": plan_review.reviews if plan_review else [],
-        "spec_reviews": spec_review.reviews if spec_review else [],
+        "spec_reviews": spec_entries(store, idea.id),
         "lessons_reviews": lessons_review.reviews if lessons_review else [],
         "code_review": asdict(code_review) if code_review else None,
         "code_state": code_state_section,
