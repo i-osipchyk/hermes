@@ -410,7 +410,10 @@ def _check_variant(args: argparse.Namespace) -> None:
     from .research.reads import default_ideas_dir
     from .research.trials import TrialRegistry
 
-    plan = ArtifactStore(default_ideas_dir()).read(args.idea, "plan")
+    store = ArtifactStore(default_ideas_dir())
+    plan = store.read(args.idea, "plan")
+    if plan is None and store.read(args.idea, "spec") is not None:
+        return _check_loop_variant(args, store)           # the variant loop: no plan to consult
     ids = [v.get("id") for v in plan.variants] if plan else []
     if args.variant not in ids:
         raise SystemExit(f"hermes: {args.variant!r} is not a variant of idea {args.idea}'s plan "
@@ -458,6 +461,33 @@ def _check_code_approved(args: argparse.Namespace, entry) -> None:
             f"this step — it is read before it runs. (--diagnostic explains without counting.)")
 
 
+def _check_loop_variant(args: argparse.Namespace, store) -> None:
+    """In the variant loop a *trial* is the variant the loop is on, run from its own file:
+    ``--variant v<n>`` and the strategy named by the approved proposal (v0: the idea's own).
+    A diagnostic is free to name any variant."""
+    if args.diagnostic:
+        return
+    from .research.code_review import find_strategy
+    from .research.ideas import IdeaBook
+    from .research.ledger import strategy_hash
+    from .research.loop import loop_state
+
+    def file_hash(name: str) -> str | None:
+        path = find_strategy(args.dir, name)
+        return strategy_hash(path) if path else None
+
+    book = IdeaBook(args.ideas_file, holdout_dir=store.root)
+    st = loop_state(book.get(args.idea), store.read(args.idea, "spec"), store,
+                    file_hash=file_hash)
+    if args.variant != st.variant_id:
+        raise SystemExit(f"hermes: idea {args.idea} is on variant {st.variant_id} "
+                         f"({st.variant or 'not written yet'}), not {args.variant!r}. A new "
+                         f"variant is an approved proposal")
+    if args.strategy != st.variant:
+        raise SystemExit(f"hermes: variant {st.variant_id} of idea {args.idea} is the strategy "
+                         f"{st.variant!r}, not {args.strategy!r}")
+
+
 def _check_advisor_gate(args: argparse.Namespace, bt, ledger) -> None:
     """A billed advisor run for an idea (or by a pipeline role) needs an approved advisor
     approval for this model whose estimated ``high`` is not spent (phase 4 §5). A human running
@@ -489,8 +519,12 @@ def _check_advisor_gate(args: argparse.Namespace, bt, ledger) -> None:
                             "approve only if the runs so far justify more spend",
                             estimate=reestimate(approval, spent_for_idea(
                                 ledger, approval.idea, model)))
-            raise SystemExit(f"hermes: {e}. Parked a new approval {new.id}") from e
-        raise SystemExit(f"hermes: {e}") from e
+            refused = SystemExit(f"hermes: {e}. Parked a new approval {new.id}")
+            refused.advisor_model = model          # type: ignore[attr-defined]
+            raise refused from e
+        refused = SystemExit(f"hermes: {e}")
+        refused.advisor_model = model              # type: ignore[attr-defined]
+        raise refused from e
 
 
 def cmd_run(args: argparse.Namespace) -> int:

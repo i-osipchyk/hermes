@@ -135,6 +135,7 @@ class Measurements:
     axes: dict = field(default_factory=dict)             # axis -> pointer into analysis.json
     not_measured: list[dict] = field(default_factory=list)   # {axis, command}
     costs_summary: dict = field(default_factory=dict)
+    shares_cluster_with: list[str] = field(default_factory=list)   # earlier variants it duplicates
     schema_version: int = SCHEMA_VERSION
 
 

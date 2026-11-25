@@ -50,7 +50,7 @@ from .data_fetch import (
 from .dev_flow import DevFlow, ExtensionLimit
 from .ideas import IdeaBook, IllegalTransition, lacks_source_link
 from .jsonsafe import encode_nonfinite
-from .ledger import RunLedger
+from .ledger import RunLedger, strategy_hash
 from .lessons_review import MAX_LESSON_ROUNDS, lessons_rounds, lessons_state
 from .locking import LockHeld, file_lock
 from .lookahead_check import (
@@ -60,14 +60,16 @@ from .lookahead_check import (
     record_lookahead,
     scan_strategy,
 )
+from .loop import LoopState, approved_proposals, loop_state
 from .pipeline import Action, next_action, ran_variants, variants_without_trades
 from .progress import Progress
 from .reads import ReadsLog
+from .reviews import open_log
 from .roles import STEP_ROLE, RoleRunner, RunResult, load_role
 from .source_catalogue import preflight
 from .spec_review import MAX_SPEC_ROUNDS, spec_rounds, spec_state
 from .trials import TrialRegistry
-from .validation_fill import REQUIRED_AXES, best_candidate, unmeasured_required
+from .validation_fill import REQUIRED_AXES, best_candidate, fill_loop, unmeasured_required
 from .violations import ViolationLog
 from .window_check import check_window
 
@@ -79,7 +81,8 @@ DEFAULT_MAX_ATTEMPTS = 3          # 1 try + 2 retries
 TRANSITION_STEPS = {"mark_quantified": "quantified", "mark_coded": "coded",
                     "mark_testing": "testing", "resume_from_infra": "quantified"}
 _DRIVER_STEPS = (*TRANSITION_STEPS, "reject_idea", "unlock_holdout",
-                 "request_forward_test", "spawn_children", "fetch_data", "check_lookahead")
+                 "request_forward_test", "spawn_children", "fetch_data", "check_lookahead",
+                 "run_and_measure")
 
 
 def _model(role: str) -> str:
@@ -179,7 +182,8 @@ class Driver:
                  strategy_checker: Callable[[str, Any], list[str]] | None = None,
                  progress: Progress | None = None,
                  fetcher: Callable[[str, str, str], dict] | None = None,
-                 lookahead_checker: Callable[[str, str], LookaheadResult] | None = None):
+                 lookahead_checker: Callable[[str, str], LookaheadResult] | None = None,
+                 variant_runner: Callable[[str, str, str, str, str | None], dict] | None = None):
         self.cfg, self.runner = cfg, runner
         self.book = IdeaBook(cfg.ideas_file, holdout_dir=cfg.ideas_dir)
         self.store = ArtifactStore(cfg.ideas_dir)
@@ -192,6 +196,7 @@ class Driver:
         self.strategy_checker = strategy_checker or self._check_strategy
         self.fetcher = fetcher or real_warm(cfg.cache_root)
         self.lookahead_checker = lookahead_checker or self._check_lookahead
+        self.variant_runner = variant_runner or self._cli_run
         self.progress = progress or Progress(cfg.ideas_dir)    # log only unless given a console
         self.devflow = devflow or DevFlow(cfg.repo, cfg.ideas_dir)
 
@@ -492,6 +497,8 @@ class Driver:
         if act.step == "check_lookahead":
             self._run_lookahead(idea_id)
             return None
+        if act.step == "run_and_measure":
+            return self._run_and_measure(idea_id)
         if act.step == "spawn_children":
             spawn_children(idea_id, book=self.book, store=self.store)
             return None
@@ -877,6 +884,144 @@ class Driver:
             parts += [f"- {p}" for p in problems]
         parts += ["", render_context(self.context(idea_id))]
         return "\n".join(parts)
+
+    # --- the variant loop: run and measure -----------------------------------------------
+
+    def loop_state(self, idea_id: str) -> LoopState:
+        def file_hash(name: str) -> str | None:
+            path = find_strategy(self.cfg.strategies_dir, name)
+            return strategy_hash(path) if path else None
+
+        return loop_state(self.book.get(idea_id), self.store.read(idea_id, "spec"), self.store,
+                          file_hash=file_hash)
+
+    def _variant_note(self, idea_id: str, st: LoopState) -> str:
+        """Why this variant was run: the spec's own rule (v0), or the change its approved
+        proposal named."""
+        if st.iteration == 0:
+            return "v0: the rule as specified"
+        entry = next(e for e in reversed(approved_proposals(open_log(self.store.root, idea_id)))
+                     if e["iteration"] == st.iteration)
+        return f"{st.variant_id}: {entry['axis']} — {entry.get('change', '')}"
+
+    def _run_and_measure(self, idea_id: str) -> dict | None:
+        """One deterministic pass: ``hermes run`` the current variant, ``hermes analyze`` the
+        run, compare trial clusters, then write the numbers (``measurements.json``) and the
+        computed half of ``validation.json``. The marker that the pass finished is
+        ``measurements.json``, written last, so a crash anywhere re-runs it (a run is cached).
+
+        A crash of the strategy, or a variant that never trades, is a ``run_error`` entry in the
+        review log keyed to the file's hash: the variant goes to ``fix_variant`` and the entry
+        stops counting the moment the file changes."""
+        st = self.loop_state(idea_id)
+        name, vid = st.variant, st.variant_id
+        path = find_strategy(self.cfg.strategies_dir, name)
+        if path is None:
+            raise RuntimeError(f"strategy file {name}.py is not under {self.cfg.strategies_dir}")
+        file_hash = strategy_hash(path)
+        approval = self._advisor_approval(idea_id, vid)
+        try:
+            payload = self.variant_runner(idea_id, name, vid, self._variant_note(idea_id, st),
+                                          approval)
+        except SystemExit as e:
+            model = getattr(e, "advisor_model", None)
+            if model is not None:
+                return self._advisor_gate(idea_id, vid, model, str(e.code))
+            return self._run_error(idea_id, st, file_hash, str(e.code))
+        except Exception as e:  # noqa: BLE001 — the agent's strategy code: any crash is its fix
+            return self._run_error(idea_id, st, file_hash, f"{type(e).__name__}: {e}")
+        if not payload.get("num_trades"):
+            return self._run_error(idea_id, st, file_hash, (
+                f"{vid} ran but produced no trades, so there is nothing to judge: find out why "
+                "with `hermes run … --diagnostic` (a window with no data, a filter that never "
+                "fires, a bug) and fix the strategy"))
+        key = payload["run_key"]
+        if unmeasured_required(self.ledger, key):
+            self.analyzer(idea_id, key)
+        registry = TrialRegistry(self.ledger, self.book, ReadsLog(self.cfg.ideas_dir))
+        measurements, validation = fill_loop(
+            idea_id, iteration=st.iteration, variant=name, run_key=key, book=self.book,
+            store=self.store, ledger=self.ledger, registry=registry,
+            reads=ReadsLog(self.cfg.ideas_dir))
+        self.store.write_mechanical(idea_id, validation, role="validator")
+        self.store.write(idea_id, "measurements", measurements, role="driver")
+        return None
+
+    def _run_error(self, idea_id: str, st: LoopState, file_hash: str, message: str) -> None:
+        open_log(self.store.root, idea_id).append(
+            "run_error", subject=file_hash, approved=False, objections=[message[-2000:]],
+            reviewer="hermes", iteration=st.iteration, strategy=st.variant)
+        self._say(idea_id, f"✘ {st.variant_id} failed to run: {message[-200:]}", 1)
+        return None
+
+    def _advisor_approval(self, idea_id: str, vid: str) -> str | None:
+        """The approved advisor approval for this variant, if the owner gave one."""
+        for a in reversed(self.approvals.all(idea=idea_id)):
+            if a.kind == "advisor" and a.status == "approved" \
+                    and (a.estimate or {}).get("variant") == vid:
+                return a.id
+        return None
+
+    def _advisor_gate(self, idea_id: str, vid: str, model: str, refusal: str) -> dict:
+        """A variant with an AI Advisor needs its own approval, with an estimate: the signal
+        count comes from an advisor-off diagnostic run of the variant, the price from past billed
+        calls, plus what the idea has already spent (the gate compares cumulative spend)."""
+        from .advisor_estimate import estimate_advisor, history_tokens, spent_for_idea
+
+        if self.book.get(idea_id).status == "awaiting_approval":      # the CLI already parked one
+            a = self.approvals.get(self.book.get(idea_id).approval_id)
+            return {"step": "run_and_measure", "role": "driver", "outcome": "parked",
+                    "approval": a.id, "detail": f"{a.kind} approval {a.id}: {a.question}"}
+        diag = [e for e in self.ledger.entries()
+                if e.meta.idea == idea_id and e.meta.variant == vid and e.meta.kind == "diagnostic"]
+        rec = self.ledger.load(diag[-1].key) if diag else None
+        if rec is None:
+            raise RuntimeError(
+                f"{vid} uses an AI Advisor ({refusal}) and has no advisor-off run to count its "
+                f"signals from: run it with the advisor off as a diagnostic "
+                f"(`hermes run <strategy> --idea {idea_id} --variant {vid} --diagnostic`), "
+                "then this step estimates the cost and asks for approval")
+        est = estimate_advisor(model=model, signals=len(rec.trades),
+                               history=history_tokens(self.ledger, model))
+        spent = spent_for_idea(self.ledger, idea_id, model)
+        for k in ("low", "high"):
+            if est.get(k) is not None:
+                est[k] = round(spent + est[k], 4)
+        est.update(variant=vid, spent_before=round(spent, 4))
+        a = self.approvals.park(
+            idea_id, "advisor",
+            f"run {vid} with the {model} advisor? ~{est['calls']} billed call(s)",
+            "approve if the variant is worth its estimated cost", estimate=est)
+        return {"step": "run_and_measure", "role": "driver", "outcome": "parked",
+                "approval": a.id, "detail": f"advisor approval {a.id}: {a.question}"}
+
+    def _cli_run(self, idea_id: str, name: str, variant: str, note: str,
+                 approval: str | None) -> dict:
+        """``hermes run <name> --idea <id> --variant <v> --note …`` in process. Raises
+        ``SystemExit`` (with its reason) for a refused request, whatever the strategy raised, and
+        returns the
+        run's JSON payload (``run_key``, ``metrics``) otherwise; no trades is ``num_trades`` 0."""
+        import contextlib
+        import io
+
+        from ..cli import EXIT_EMPTY, EXIT_OK, _load_env, build_parser
+        argv = ["run", name, "--idea", idea_id, "--variant", variant, "--note", note, "--json",
+                "--ideas-file", str(self.cfg.ideas_file), "--dir", str(self.cfg.strategies_dir),
+                "--approvals-file", str(self.cfg.approvals_file)]
+        if self.cfg.runs_dir:
+            argv += ["--runs-dir", str(self.cfg.runs_dir)]
+        if approval:
+            argv += ["--advisor-approval", approval]
+        _load_env()
+        args = build_parser().parse_args(argv)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = int(args.func(args))      # not ``main``: it would swallow the refusal's reason
+        if code not in (EXIT_OK, EXIT_EMPTY):
+            raise SystemExit(f"hermes run {name} failed (exit {code})")
+        payload = json.loads(out.getvalue().strip().splitlines()[-1])
+        return {"run_key": payload["run_key"],
+                "num_trades": (payload.get("metrics") or {}).get("num_trades", 0)}
 
     def _measure_candidate(self, idea_id: str, registry: TrialRegistry) -> None:
         """Run the axes the recommendation needs on the candidate, if its stored analysis lacks
