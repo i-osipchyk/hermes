@@ -35,7 +35,8 @@ def build_context(idea_id: str, *, book: Any, store: Any, ledger: Any, registry:
     spec = store.read(idea.id, "spec")
     plan = store.read(idea.id, "plan")
     validation = store.read(idea.id, "validation")
-    code_review = store.read(idea.id, "code_review")
+    from .code_review import read_reviews
+    code_reviews = read_reviews(store.root, idea.id)
     plan_review = store.read(idea.id, "plan_review")
     lessons_review = store.read(idea.id, "lessons_review")
     code_state_section = None
@@ -45,6 +46,15 @@ def build_context(idea_id: str, *, book: Any, store: Any, ledger: Any, registry:
         code_state_section = {"approved": cs.approved, "pending": cs.pending,
                               "objected": cs.objected, "missing": cs.missing,
                               "unchecked": cs.unchecked, "leaky": cs.leaky}
+
+    diff_section = None
+    if strategies_dir is not None and idea.strategy:
+        from .code_review import variant_diff
+        from .loop import loop_variants
+        names = [idea.strategy, *loop_variants(store, idea.id)]
+        if len(names) > 1:           # a later variant is read as a diff against the one before
+            diff_section = {"variant": names[-1], "base": names[-2],
+                            "diff": variant_diff(strategies_dir, names[-1], names[-2])}
 
     lookahead_section = read_lookahead(store.root, idea.id)[-HISTORY_TAIL:]
 
@@ -93,7 +103,7 @@ def build_context(idea_id: str, *, book: Any, store: Any, ledger: Any, registry:
                 k: getattr(les, k) for k in ("outcome", "failure", "would_change_my_mind",
                                              "next_hypotheses", "surprises", "infra_gaps")}})
 
-    return {
+    ctx = {
         "idea": record,
         "spec": asdict(spec) if spec else None,
         "data": {"report": read_data_report(store.root, idea.id),
@@ -103,7 +113,7 @@ def build_context(idea_id: str, *, book: Any, store: Any, ledger: Any, registry:
         "plan_reviews": plan_review.reviews if plan_review else [],
         "spec_reviews": spec_entries(store, idea.id),
         "lessons_reviews": lessons_review.reviews if lessons_review else [],
-        "code_review": asdict(code_review) if code_review else None,
+        "code_review": {"reviews": code_reviews} if code_reviews else None,
         "code_state": code_state_section,
         "lookahead": lookahead_section,
         "trials": trials,
@@ -113,6 +123,9 @@ def build_context(idea_id: str, *, book: Any, store: Any, ledger: Any, registry:
         "approvals": [asdict(a) for a in approvals.all(pending_only=True, idea=idea.id)],
         "thesis": read_thesis(thesis_path).excerpt(idea.tags),
     }
+    if diff_section is not None:
+        ctx["variant_diff"] = diff_section
+    return ctx
 
 
 def render_context(ctx: dict, max_chars: int = 12_000) -> str:

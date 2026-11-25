@@ -436,6 +436,11 @@ class ArtifactStore:
             raise ValueError(f"unknown artifact {name!r}. Known: {', '.join(_TYPES)}")
         return _TYPES[name]
 
+    def check_writer(self, name: str, role: str | None) -> None:
+        """Raise ``ArtifactPermission`` unless ``role`` may write ``name`` (for a record that
+        lives in ``reviews.jsonl`` but keeps the permission of the file it replaced)."""
+        self._allow(name, role)
+
     @staticmethod
     def _allow(name: str, role: str | None) -> None:
         r = _role(role)

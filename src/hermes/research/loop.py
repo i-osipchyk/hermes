@@ -73,6 +73,12 @@ def axes_used(log: ReviewLog) -> dict[str, int]:
     return dict(Counter(e["axis"] for e in approved_proposals(log)))
 
 
+def loop_variants(store: Any, idea_id: str) -> list[str]:
+    """The variant files the loop approved (v1, v2, ...), oldest first: files the idea rests on
+    besides its own."""
+    return [e["variant_name"] for e in approved_proposals(ReviewLog(store.root, idea_id))]
+
+
 def capacity_left(spec: Any, used: dict[str, int]) -> int:
     return sum(max(0, MAX_AXIS_USES - used.get(str(a.get("axis", "")), 0)) for a in spec.axes)
 

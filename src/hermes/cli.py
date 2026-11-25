@@ -436,18 +436,18 @@ def _check_code_approved(args: argparse.Namespace, entry) -> None:
     """For an idea the pipeline reviews, a *trial* runs only code the Validator has read: an edit
     after approval (a bug fix mid-test, a new variant file) is unreviewed until it is read
     again. Diagnostics stay free, so the Quant can try a fix before asking for the review.
-    An idea with no code_review.json (a manual or legacy one) is unchanged."""
+    An idea with no code review on record (a manual or legacy one) is unchanged."""
     if not args.idea or args.diagnostic:
         return
-    from .research.artifacts import ArtifactStore
+    from .research.code_review import read_reviews
     from .research.ledger import strategy_hash
     from .research.reads import default_ideas_dir
 
-    cr = ArtifactStore(default_ideas_dir()).read(args.idea, "code_review")
-    if cr is None:
+    reviews = read_reviews(default_ideas_dir(), args.idea)
+    if not reviews:
         return
     h = strategy_hash(entry.path)
-    mine = [r for r in cr.reviews if r.get("strategy") == entry.name and r.get("hash") == h]
+    mine = [r for r in reviews if r.get("strategy") == entry.name and r.get("hash") == h]
     if not mine or not mine[-1].get("approved"):
         from .research.code_review import request_review
         request_review(default_ideas_dir(), args.idea, entry.name)
@@ -1475,9 +1475,8 @@ def cmd_pipeline(args: argparse.Namespace) -> int:
             name = args.strategy or idea.strategy
             if not name:
                 raise SystemExit(f"hermes: {idea.id} has no strategy; pass --strategy <name>")
-            cr = record_review(store, idea.id, name, Path(args.dir), approved=args.approve,
-                               objections=args.object or [], reviewer=args.reviewer)
-            last = cr.reviews[-1]
+            last = record_review(store, idea.id, name, Path(args.dir), approved=args.approve,
+                                 objections=args.object or [], reviewer=args.reviewer)
             _emit(last, args.json, [f"{idea.id}  {name}  "
                                     + ("approved" if args.approve else
                                        f"{len(args.object)} objection(s) recorded")

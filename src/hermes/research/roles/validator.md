@@ -60,7 +60,10 @@ write it and tells you what to fix, and the hook refuses any other path.
   each written `<file:line — what the spec says, what the code does>`. Approve only when
   you could say, rule by rule, where in the file it is implemented. You cannot run it; if
   something can only be settled by running, say that in an objection. A reading is of the file as
-  it is now: an edit afterwards is read again.
+  it is now: an edit afterwards is read again. A later variant (`<strategy>_v<n>`) is read as a
+  **diff** against the last approved variant: the context's `variant_diff` shows it. Approve it
+  only if every changed line is the one change its proposal named, on that one axis, and nothing
+  else in the entry, exit, sizing or costs moved.
 - **validate:** the driver has already run the `validation`, `deflation`, `null` and `costs` axes on
   the candidate, and `hermes pipeline validate <idea>` has filled the numbers and a computed
   `recommendation`. Read it, read the `analysis.json` it points to, and write your verdict as

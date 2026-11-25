@@ -15,6 +15,7 @@ import pytest
 
 from hermes.cli import main
 from hermes.research.artifacts import ArtifactStore, Lessons, Validation
+from hermes.research.code_review import read_reviews
 from hermes.research.ideas import IdeaBook
 from tests.artifact_helpers import good_plan, good_spec
 
@@ -307,7 +308,7 @@ def test_a_code_review_is_recorded_against_the_files_hash(lab, capsys, monkeypat
     code, err, path = _review_code(lab, capsys, monkeypatch, {
         "strategy": "orb", "approved": False, "objections": ["reads the next bar"],
         "reviewer": "v1"})
-    review = lab["store"].read(lab["id"], "code_review").reviews[0]
+    review = read_reviews(lab["store"].root, lab["id"])[0]
     assert code == 0 and not path.exists()
     assert review["strategy"] == "orb" and review["objections"] == ["reads the next bar"]
     assert len(review["hash"]) > 8 and review["reviewer"] == "v1"
@@ -317,7 +318,7 @@ def test_the_idea_strategy_is_the_default_target_of_a_code_review(lab, capsys, m
     lab["book"].update(lab["id"], strategy="orb")
     code, err, _ = _review_code(lab, capsys, monkeypatch, {"approved": True, "objections": []})
     assert code == 0
-    assert lab["store"].read(lab["id"], "code_review").reviews[0]["approved"] is True
+    assert read_reviews(lab["store"].root, lab["id"])[0]["approved"] is True
 
 
 @pytest.mark.parametrize("body,needle", [
@@ -329,7 +330,7 @@ def test_the_idea_strategy_is_the_default_target_of_a_code_review(lab, capsys, m
 def test_a_bad_code_review_is_refused_and_records_nothing(lab, capsys, monkeypatch, body, needle):
     code, err, path = _review_code(lab, capsys, monkeypatch, body)
     assert code == 2 and needle in err and path.exists()
-    assert lab["store"].read(lab["id"], "code_review") is None
+    assert read_reviews(lab["store"].root, lab["id"]) == []
 
 
 def test_a_spec_review_is_recorded_against_the_specs_rule_hash(lab, capsys, monkeypatch):

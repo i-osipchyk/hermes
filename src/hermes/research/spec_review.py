@@ -13,7 +13,7 @@ from dataclasses import asdict
 from typing import Any
 
 from .artifacts import ArtifactPermission, _role
-from .reviews import ReviewLog
+from .reviews import ReviewLog, open_log
 
 MAX_SPEC_ROUNDS = 2          # rounds of objections before an owner is asked
 
@@ -31,16 +31,7 @@ def spec_hash(spec: Any) -> str:
 def _log(store: Any, idea_id: str) -> ReviewLog:
     """The idea's review log, with a review written to the old ``spec_review.json`` carried over
     (once: the old file is renamed)."""
-    log = ReviewLog(store.root, idea_id)
-    legacy = store.root / idea_id / "spec_review.json"
-    if legacy.exists():
-        if not log.entries(KIND):
-            for r in json.loads(legacy.read_text()).get("reviews", []):
-                log.append(KIND, subject=r["spec_hash"], approved=bool(r.get("approved")),
-                           objections=r.get("objections") or [],
-                           reviewer=r.get("reviewer", "validator"))
-        legacy.rename(legacy.with_name("spec_review.migrated.json"))
-    return log
+    return open_log(store.root, idea_id)
 
 
 def spec_state(spec: Any, store: Any, idea_id: str) -> str:

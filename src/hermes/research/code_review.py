@@ -1,6 +1,8 @@
 """The code review between a strategy being written and any backtest of it.
 
-The Validator reads the strategy against the spec and either approves it or writes objections;
+The reviews are ``code`` entries of ``reviews.jsonl`` (the old ``code_review.json`` is carried
+over on first read). The Validator reads the strategy against the spec and either approves it or
+writes objections;
 the Quant fixes and it is read again, until it is approved. An approval is **of one file's
 bytes** (``strategy_hash``, which also covers a base the file loads as a sibling), so any edit
 after approval — to fix a bug mid-test, or a new variant file — is unreviewed again and a
@@ -16,7 +18,6 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -55,15 +56,16 @@ def request_review(ideas_dir: Path | str, idea_id: str, name: str) -> list[str]:
     return names
 
 
-def strategy_names(idea: Any, plan: Any, requested: list[str] | tuple[str, ...] = ()) -> list[str]:
-    """The strategy files an idea rests on: its own, any a plan variant names, and any queued
-    for review since."""
+def strategy_names(idea: Any, plan: Any, requested: list[str] | tuple[str, ...] = (),
+                   loop_variants: list[str] | tuple[str, ...] = ()) -> list[str]:
+    """The strategy files an idea rests on: its own, any a plan variant names, the variants the
+    loop approved, and any queued for review since."""
     names = [idea.strategy] if idea.strategy else []
     for v in (plan.variants if plan else []):
         n = str(v.get("strategy") or "").strip()
         if n and n not in names:
             names.append(n)
-    for n in requested:
+    for n in [*loop_variants, *requested]:
         if n and n not in names:
             names.append(n)
     return names
@@ -93,11 +95,25 @@ def _latest(reviews: list[dict], name: str, h: str) -> dict | None:
     return None
 
 
+def read_reviews(ideas_dir: Path | str, idea_id: str) -> list[dict]:
+    """Every code review, oldest first, as ``{strategy, hash, approved, objections, reviewer,
+    at, iteration}``."""
+    from .reviews import open_log
+
+    return [{"strategy": e["strategy"], "hash": e["subject"], "approved": e["verdict"] == "approved",
+             "objections": e["objections"], "reviewer": e["reviewer"], "at": e["at"],
+             "iteration": e["iteration"]}
+            for e in open_log(ideas_dir, idea_id).entries("code")]
+
+
 def code_state(idea: Any, plan: Any, store: Any, strategies_dir: Path | str) -> CodeState:
-    reviews = (store.read(idea.id, "code_review") or _Empty()).reviews
+    from .loop import loop_variants
+
+    reviews = read_reviews(store.root, idea.id)
     checks = read_lookahead(store.root, idea.id)
     out = CodeState()
-    for name in strategy_names(idea, plan, read_requests(store.root, idea.id)):
+    for name in strategy_names(idea, plan, read_requests(store.root, idea.id),
+                               loop_variants(store, idea.id)):
         path = find_strategy(strategies_dir, name)
         if path is None:
             out.missing.append(name)
@@ -118,45 +134,51 @@ def code_state(idea: Any, plan: Any, store: Any, strategies_dir: Path | str) -> 
     return out
 
 
-class _Empty:
-    reviews: list[dict] = []
-
-
 def record_review(store: Any, idea_id: str, name: str, strategies_dir: Path | str, *,
                   approved: bool, objections: list[str], reviewer: str,
-                  role: str | None = None) -> Any:
-    """Append the Validator's review of the file as it is right now."""
-    from .artifacts import CodeReview
+                  role: str | None = None, iteration: int | None = None) -> dict:
+    """Append the Validator's review of the file as it is right now to ``reviews.jsonl``, and
+    return it as ``{strategy, hash, approved, objections, reviewer, at}``."""
+    from .reviews import open_log
 
+    store.check_writer("code_review", role)
     path = find_strategy(strategies_dir, name)
     if path is None:
         raise ValueError(f"no strategy file {name}.py under {strategies_dir}")
-    if approved and objections:
-        raise ValueError("an approval carries no objections; object or approve, not both")
-    if not approved and not objections:
-        raise ValueError("a review that does not approve needs at least one objection")
-    cr = store.read(idea_id, "code_review") or CodeReview()
-    cr.reviews.append({"strategy": name, "hash": strategy_hash(path), "approved": approved,
-                       "objections": list(objections), "reviewer": reviewer,
-                       "at": datetime.now(UTC).isoformat()})
-    return store.write(idea_id, "code_review", cr, role=role)
+    e = open_log(store.root, idea_id).append(
+        "code", subject=strategy_hash(path), approved=approved, objections=list(objections),
+        reviewer=reviewer, iteration=iteration, strategy=name)
+    return {"strategy": name, "hash": e["subject"], "approved": approved,
+            "objections": e["objections"], "reviewer": reviewer, "at": e["at"],
+            "iteration": iteration}
 
 
 def rounds(store: Any, idea_id: str, name: str) -> int:
     """How many times this strategy has been sent back: Validator objections and failed
     look-ahead checks."""
-    cr = store.read(idea_id, "code_review")
-    objections = sum(1 for r in (cr.reviews if cr else [])
-                     if r.get("strategy") == name and not r.get("approved"))
-    leaks = sum(1 for r in read_lookahead(store.root, idea_id)
-                if r.get("strategy") == name and r.get("status") == "failed")
-    return objections + leaks
+    from .reviews import open_log
+
+    log = open_log(store.root, idea_id)
+    return sum(1 for k in ("code", "lookahead") for e in log.entries(k, strategy=name)
+               if e["verdict"] == "objected")
 
 
 def open_objections(store: Any, idea_id: str, name: str, strategies_dir: Path | str) -> list[str]:
-    cr = store.read(idea_id, "code_review")
     path = find_strategy(strategies_dir, name)
-    if cr is None or path is None:
+    if path is None:
         return []
-    r = _latest(cr.reviews, name, strategy_hash(path))
+    r = _latest(read_reviews(store.root, idea_id), name, strategy_hash(path))
     return list(r["objections"]) if r and not r.get("approved") else []
+
+
+def variant_diff(strategies_dir: Path | str, name: str, base: str) -> str:
+    """``name`` as a unified diff against ``base``, the last approved variant, so a later variant
+    is read for what it changed. Empty when either file is missing."""
+    import difflib
+
+    new, old = find_strategy(strategies_dir, name), find_strategy(strategies_dir, base)
+    if new is None or old is None:
+        return ""
+    return "".join(difflib.unified_diff(
+        old.read_text().splitlines(keepends=True), new.read_text().splitlines(keepends=True),
+        fromfile=old.name, tofile=new.name))

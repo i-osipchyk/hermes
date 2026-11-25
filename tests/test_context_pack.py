@@ -167,3 +167,22 @@ def test_the_pack_carries_the_costs_summary_in_the_validation_section(lab):
                        Validation(verdict="continue", evidence="insufficient",
                                   costs_summary=summary), role="validator")
     assert _build(lab)["validation"]["costs_summary"] == summary
+
+
+def test_a_later_variant_comes_with_its_diff_against_the_last_approved_one(lab):
+    from hermes.research.artifacts import Proposal
+    from hermes.research.loop import record_proposal
+    sdir = lab["tmp"] / "strategies"
+    sdir.mkdir()
+    (sdir / "base.py").write_text("x = 1\n")
+    (sdir / "base_v1.py").write_text("x = 1\ny = 2\n")
+    lab["book"].update(lab["idea"].id, strategy="base")
+    args = {k: lab[k] for k in ("book", "store", "ledger", "registry", "approvals", "reads",
+                                "thesis_path")}
+    assert "variant_diff" not in build_context(lab["idea"].id, strategies_dir=sdir, **args)
+    record_proposal(lab["store"], lab["idea"].id,
+                    Proposal(iteration=1, recommendation="propose", axis="entry", change="c",
+                             variant_name="base_v1", reading="r", would_count_against="w"),
+                    reviewer="validator")
+    d = build_context(lab["idea"].id, strategies_dir=sdir, **args)["variant_diff"]
+    assert (d["variant"], d["base"]) == ("base_v1", "base") and "+y = 2" in d["diff"]

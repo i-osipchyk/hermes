@@ -163,31 +163,35 @@ def scan_strategy(path: Path | str) -> list[str]:
     return sorted(set(out), key=lambda m: int(m.split(":")[0].split()[1]))
 
 
-# --- the result log: lookahead.json, append-only ---------------------------------------------
-
-def lookahead_path(ideas_dir: Path | str, idea_id: str) -> Path:
-    return Path(ideas_dir) / idea_id / "lookahead.json"
-
+# --- the result log: ``lookahead`` entries of reviews.jsonl ---------------------------------
 
 def read_lookahead(ideas_dir: Path | str, idea_id: str) -> list[dict]:
-    path = lookahead_path(ideas_dir, idea_id)
-    return list(json.loads(path.read_text())["results"]) if path.exists() else []
+    """Every result, oldest first, as ``{strategy, hash, status, cuts, first_difference, reason,
+    at}``."""
+    from .reviews import open_log
+
+    return [{"strategy": e["strategy"], "hash": e["subject"], "status": e["status"],
+             "cuts": e["cuts"], "first_difference": e["first_difference"],
+             "reason": e["reason"], "at": e["at"]}
+            for e in open_log(ideas_dir, idea_id).entries("lookahead")]
 
 
 def record_lookahead(ideas_dir: Path | str, idea_id: str, name: str, path: Path | str,
-                     result: LookaheadResult) -> None:
+                     result: LookaheadResult, *, iteration: int | None = None) -> None:
     """Append the result for the file as it is right now (keyed by ``strategy_hash``, like the
-    code review: any edit makes it unchecked again)."""
+    code review: any edit makes it unchecked again). A failed check is an objection; a
+    ``not_measured`` one is not, but is recorded as it was."""
     from .ledger import strategy_hash
+    from .reviews import open_log
 
-    results = read_lookahead(ideas_dir, idea_id)
-    results.append({"strategy": name, "hash": strategy_hash(Path(path)), "status": result.status,
-                    "cuts": [c.isoformat() for c in result.cuts],
-                    "first_difference": result.first_difference, "reason": result.reason,
-                    "at": datetime.now(UTC).isoformat()})
-    out = lookahead_path(ideas_dir, idea_id)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps({"results": results}, indent=2) + "\n")
+    failed = result.status == "failed"
+    objections = [result.first_difference or result.reason or "the truncation test failed"] \
+        if failed else []
+    open_log(ideas_dir, idea_id).append(
+        "lookahead", subject=strategy_hash(Path(path)), approved=not failed,
+        objections=objections, reviewer="hermes", iteration=iteration, strategy=name,
+        status=result.status, cuts=[c.isoformat() for c in result.cuts],
+        first_difference=result.first_difference, reason=result.reason)
 
 
 def latest_lookahead(results: list[dict], name: str, h: str) -> dict | None:
