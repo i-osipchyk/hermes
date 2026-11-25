@@ -83,9 +83,9 @@ def test_only_the_validator_writes_a_code_review(store, sdir):
 def test_a_review_is_of_the_file_as_it_is_and_an_edit_makes_it_pending_again(store, sdir):
     record_review(store, IDEA, "s", sdir, approved=True, objections=[], reviewer="v")
     record_lookahead(store.root, IDEA, "s", sdir / "s.py", LookaheadResult("passed"))
-    assert code_state(idea(), None, store, sdir).ready
+    assert code_state(idea(), store, sdir).ready
     (sdir / "s.py").write_text("x = 2\n")
-    st = code_state(idea(), None, store, sdir)
+    st = code_state(idea(), store, sdir)
     assert st.pending == ["s"] and st.unchecked == ["s"] and not st.ready
 
 
@@ -125,7 +125,7 @@ def test_a_not_measured_result_is_recorded_as_neither_leaky_nor_unchecked(store,
     record_lookahead(store.root, IDEA, "s", sdir / "s.py",
                      LookaheadResult("not_measured", reason="no decision before any cut"))
     record_review(store, IDEA, "s", sdir, approved=True, objections=[], reviewer="v")
-    st = code_state(idea(), None, store, sdir)
+    st = code_state(idea(), store, sdir)
     assert st.unchecked == [] and st.leaky == [] and st.ready
 
 
@@ -160,7 +160,7 @@ def test_the_variants_of_the_loop_are_files_the_idea_rests_on(store):
                                        reviewer="v", iteration=1, axis="entry",
                                        variant_name="s_v1")
     assert loop_variants(store, IDEA) == ["s_v1"]
-    assert strategy_names(idea(), None, loop_variants=["s_v1"]) == ["s", "s_v1"]
+    assert strategy_names(idea(), loop_variants=["s_v1"]) == ["s", "s_v1"]
 
 
 def test_a_variant_is_shown_as_a_diff_against_the_last_approved_file(sdir):

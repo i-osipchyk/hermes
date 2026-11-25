@@ -398,41 +398,20 @@ def cmd_run_universe(args: argparse.Namespace) -> int:
 
 
 def _check_variant(args: argparse.Namespace) -> None:
-    """``--variant`` names a variant of a *locked* plan.json; nothing runs unplanned, and no new
-    trial cluster starts once the plan's budget is spent (a diagnostic stays free)."""
+    """``--variant`` names the variant the loop is on (``v<n>``); nothing runs unplanned, because
+    a variant exists only once the Validator approved its proposal."""
     if not getattr(args, "variant", None):
         return
     if not args.idea:
-        raise SystemExit("hermes: --variant needs --idea (the plan belongs to an idea)")
+        raise SystemExit("hermes: --variant needs --idea (the variants belong to an idea)")
     from .research.artifacts import ArtifactStore
-    from .research.ledger import RunLedger
-    from .research.pipeline import _locked
     from .research.reads import default_ideas_dir
-    from .research.trials import TrialRegistry
 
     store = ArtifactStore(default_ideas_dir())
-    plan = store.read(args.idea, "plan")
-    if plan is None and store.read(args.idea, "spec") is not None:
-        return _check_loop_variant(args, store)           # the variant loop: no plan to consult
-    ids = [v.get("id") for v in plan.variants] if plan else []
-    if args.variant not in ids:
-        raise SystemExit(f"hermes: {args.variant!r} is not a variant of idea {args.idea}'s plan "
-                         f"(planned: {', '.join(ids) or 'no plan.json'}). A new variant is a plan "
-                         f"amendment and needs review")
-    if not _locked(plan):
-        raise SystemExit(f"hermes: idea {args.idea}'s plan is not reviewed and locked; the "
-                         f"Validator approves it before any variant runs")
-    if args.diagnostic:
-        return
-    ledger = RunLedger(args.runs_dir)
-    already = any(e.meta.idea == args.idea and e.meta.variant == args.variant
-                  for e in ledger.entries())
-    budget = plan.budget.get("max_clusters", 5)
-    if not already and len(TrialRegistry(ledger).clusters(args.idea)) >= budget:
-        raise SystemExit(
-            f"hermes: idea {args.idea} already has {budget} trial clusters (the plan's "
-            f"max_clusters). Another variant is a plan amendment — `hermes pipeline amend-plan` "
-            f"— and is reviewed again. Use --diagnostic to explain without counting")
+    if store.read(args.idea, "spec") is None:
+        raise SystemExit(f"hermes: idea {args.idea} has no spec.json: its variants are declared "
+                         "by the spec's axes")
+    _check_loop_variant(args, store)
 
 
 def _check_code_approved(args: argparse.Namespace, entry) -> None:
@@ -1001,22 +980,6 @@ def cmd_trials(args: argparse.Namespace) -> int:
         "clusters": [{"representative": c.representative, "keys": c.keys}
                      for c in registry.clusters(idea.id)],
     }
-    plan_lines: list[str] = []
-    if args.plan:
-        from .research.artifacts import ArtifactStore
-
-        plan = ArtifactStore(args.out_dir).read(idea.id, "plan")
-        planned = [v["id"] for v in plan.variants] if plan else []
-        ran = [e.meta.variant for e in registry.ledger.entries()
-               if e.meta.idea == idea.id and e.meta.variant]
-        payload["plan"] = {
-            "planned": planned, "unrun": [v for v in planned if v not in ran],
-            "unplanned_runs": [e.key for e in registry.ledger.entries()
-                               if e.meta.idea == idea.id and e.meta.kind == "trial"
-                               and (e.meta.variant or "") not in planned],
-        }
-        plan_lines = [f"  plan: unrun {payload['plan']['unrun'] or 'none'}; "
-                      f"trials outside the plan {payload['plan']['unplanned_runs'] or 'none'}"]
     out = Path(args.out_dir) / idea.id / "trials.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(payload, indent=2) + "\n")
@@ -1028,7 +991,7 @@ def cmd_trials(args: argparse.Namespace) -> int:
     for i, c in enumerate(payload["clusters"], 1):
         lines.append(f"  cluster {i}: {len(c['keys'])} run(s), representative "
                      f"{c['representative']}")
-    _emit(payload, args.json, lines + plan_lines)
+    _emit(payload, args.json, lines)
     return EXIT_OK if eff.n_eff else EXIT_EMPTY
 
 
@@ -1307,22 +1270,50 @@ def _pipeline_run(args: argparse.Namespace, action: str) -> int:
 
 
 def _pipeline_validate(args: argparse.Namespace, book, store, ledger) -> int:
+    """Refill ``measurements.json`` and the computed half of ``validation.json`` from the stored
+    analysis of the variant under review, after an extra ``hermes analyze`` axis. Only while the
+    ruling on it is still open."""
     from dataclasses import asdict
 
+    from .research.code_review import find_strategy
+    from .research.ledger import strategy_hash
+    from .research.loop import loop_state
     from .research.reads import ReadsLog
     from .research.trials import TrialRegistry
-    from .research.validation_fill import fill_validation
+    from .research.validation_fill import fill_loop
 
     idea = book.get(args.idea)
+    spec = store.read(idea.id, "spec")
+    if spec is None:
+        raise SystemExit(f"hermes: {idea.id} has no spec.json")
+
+    def file_hash(name: str) -> str | None:
+        path = find_strategy(args.dir, name)
+        return strategy_hash(path) if path else None
+
+    st = loop_state(idea, spec, store, file_hash=file_hash)
+    if st.phase not in ("reflect_iteration", "review_iteration"):
+        raise SystemExit(f"hermes: {idea.id} is at {st.phase} on {st.variant_id}: there are "
+                         "numbers to refill only once the variant has been measured and the "
+                         "ruling on it is open")
+    runs = [e for e in ledger.entries()
+            if e.meta.idea == idea.id and e.meta.variant == st.variant_id
+            and e.meta.kind == "trial"]
+    if not runs:
+        raise SystemExit(f"hermes: no trial run of {idea.id}/{st.variant_id} to measure")
     reads = ReadsLog(Path(args.ideas_dir))
-    v = fill_validation(idea.id, book=book, store=store, ledger=ledger,
-                        registry=TrialRegistry(ledger, book, reads), reads=reads)
-    store.write_mechanical(idea.id, v)
-    lines = [f"{idea.id}  recommendation: {v.recommendation}  ({v.recommendation_reason})",
-             f"  candidate {v.candidate_run or '—'}  evidence {v.evidence or '—'}  N_eff {v.n_eff}  "
-             f"DSR {v.dsr}  null p {v.null_p}  holdout {v.holdout_state}"]
-    lines += [f"  not measured: {m['axis']}  →  {m['command']}" for m in v.not_measured]
-    _emit({"idea": idea.id, "validation": asdict(v)}, args.json, lines)
+    m, v = fill_loop(idea.id, iteration=st.iteration, variant=st.variant, run_key=runs[-1].key,
+                     book=book, store=store, ledger=ledger,
+                     registry=TrialRegistry(ledger, book, reads), reads=reads)
+    store.write_mechanical(idea.id, v, role="validator")
+    store.write(idea.id, "measurements", m, role="driver")
+    lines = [f"{idea.id}  {st.variant_id}  recommendation: {v.recommendation}  "
+             f"({v.recommendation_reason})",
+             f"  evidence {m.evidence or '—'}  N_eff {m.n_eff}  DSR {m.dsr}  null p {m.null_p}  "
+             f"holdout {m.holdout_state}"]
+    lines += [f"  not measured: {x['axis']}  →  {x['command']}" for x in m.not_measured]
+    _emit({"idea": idea.id, "measurements": asdict(m), "validation": asdict(v)}, args.json,
+          lines)
     return EXIT_OK
 
 
@@ -1451,22 +1442,6 @@ def cmd_pipeline(args: argparse.Namespace) -> int:
                 store.path(idea.id, args.artifact))}, args.json,
                 [f"wrote {store.path(idea.id, args.artifact)}"])
             del written
-            return EXIT_OK
-
-        if action == "approve-plan":
-            idea = book.get(args.idea)
-            plan = store.approve_plan(idea.id, reviewer=args.reviewer)
-            _emit({"idea": idea.id, "locked_hash": plan.locked_hash}, args.json,
-                  [f"{idea.id}  plan approved and locked ({plan.locked_hash})"])
-            return EXIT_OK
-
-        if action == "amend-plan":
-            idea = book.get(args.idea)
-            data = _read_json_arg(args.file)
-            plan = store.amend_plan(idea.id, artifact_from_dict("plan", data))
-            _emit({"idea": idea.id, "amendments": len(plan.amendments)}, args.json,
-                  [f"{idea.id}  plan amended ({len(plan.amendments)} amendment(s)); the old "
-                   f"verdict is archived; the Validator reviews it again"])
             return EXIT_OK
 
         if action in ("run", "step"):
@@ -1690,8 +1665,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--note", help="why this run — the hypothesis it tests, or what "
                                    "changed since the last variant. Recorded in the ledger.")
     p.add_argument("--idea", help="the idea this run is evidence for (counted by `hermes trials`)")
-    p.add_argument("--variant", help="the plan.json variant this run executes (needs --idea; "
-                                     "must be one the plan lists)")
+    p.add_argument("--variant", help="the variant this run executes, v<n> (needs --idea; must be "
+                                     "the variant the idea's loop is on)")
     p.add_argument("--diagnostic", action="store_true",
                    help="this run explains, it does not select: not counted as a trial")
     p.add_argument("--advisor-approval", metavar="ID",
@@ -1787,7 +1762,7 @@ def build_parser() -> argparse.ArgumentParser:
             q.add_argument("--tag", action="append", default=[])
             q.add_argument("--ideas-dir", "--holdout-dir", dest="holdout_dir",
                            default="research/ideas",
-                           help="where <idea>/spec.json, plan.json, holdout.json … live "
+                           help="where <idea>/spec.json, measurements.json, holdout.json … live "
                                 "(default: research/ideas)")
         elif name == "rm":
             q.add_argument("id", help="idea id, or a unique prefix")
@@ -1819,9 +1794,6 @@ def build_parser() -> argparse.ArgumentParser:
                    help="backlog file (default: research/ideas.json)")
     p.add_argument("--out-dir", default="research/ideas",
                    help="where <idea>/trials.json is written (default: research/ideas)")
-    p.add_argument("--plan", action="store_true",
-                   help="compare the trials with plan.json: planned-but-unrun variants and "
-                        "trials that ran outside the plan")
     _add_common(p)
     p.set_defaults(func=cmd_trials)
 
@@ -1833,9 +1805,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("approvals", "the owner's decisions (question, recommendation, evidence, estimate)"),
         ("answer", "answer an approval (owner only: HERMES_ROLE must be unset)"),
         ("reopen", "reopen a rejected idea, with a recorded reason"),
-        ("write", "write an artifact (spec|plan|validation|lessons) from a JSON file"),
-        ("approve-plan", "the Validator's approval: lock the plan's variants"),
-        ("amend-plan", "the Quant's amendment of a locked plan (reviewed again)"),
+        ("write", "write an artifact (spec|lessons) from a JSON file"),
         ("run", "drive one idea to a verdict: next action, role, verify, repeat"),
         ("step", "drive exactly one step"),
         ("validate", "fill validation.json's computed fields and recommendation"),
@@ -1849,7 +1819,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("estimate-advisor", "the cost of an advisor variant, computed (and optionally parked)"),
     ]:
         q = psub.add_parser(name, help=helptext)
-        if name in ("context", "reopen", "write", "approve-plan", "amend-plan", "run", "step",
+        if name in ("context", "reopen", "write", "run", "step",
                     "validate", "data-check", "review-code", "submit-code", "extension", "estimate-advisor",
                     "log"):
             q.add_argument("idea", help="idea id or unique prefix")
@@ -1866,8 +1836,7 @@ def build_parser() -> argparse.ArgumentParser:
                            help="an objection (repeatable); the Quant fixes, then it is re-read")
             q.add_argument("--reviewer", default="validator")
         if name == "schema":
-            q.add_argument("artifact", choices=["spec", "plan", "validation", "lessons",
-                                                "plan_review", "spec_review",
+            q.add_argument("artifact", choices=["spec", "lessons", "spec_review",
                                                 "lessons_review", "code_review", "proposal",
                                                 "iteration_review"])
         if name == "data-check":
@@ -1881,9 +1850,6 @@ def build_parser() -> argparse.ArgumentParser:
             q.add_argument("--max-steps", type=int, default=40)
             q.add_argument("--dry-run", action="store_true",
                            help="show what would happen; run no role, change nothing")
-        if name == "amend-plan":
-            q.add_argument("--file", required=True,
-                           help="a JSON file with the new plan, or - for stdin")
         if name == "extension":
             q.add_argument("--adds", required=True, help="what the branch adds")
             q.add_argument("--tests", type=int, default=0, help="tests added")
@@ -1913,11 +1879,9 @@ def build_parser() -> argparse.ArgumentParser:
         if name == "reopen":
             q.add_argument("--reason", required=True)
         if name == "write":
-            q.add_argument("artifact", choices=["spec", "plan", "validation", "lessons"])
+            q.add_argument("artifact", choices=["spec", "lessons"])
             q.add_argument("--file", required=True,
                            help="a JSON file with the artifact, or - for stdin")
-        if name == "approve-plan":
-            q.add_argument("--reviewer", required=True)
         q.add_argument("--ideas-file", default="research/ideas.json")
         q.add_argument("--ideas-dir", default="research/ideas",
                        help="per-idea artifacts (default: research/ideas)")

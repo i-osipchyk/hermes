@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from hermes.cli import EXIT_EMPTY, EXIT_ERR, EXIT_OK, main
-from tests.artifact_helpers import good_plan, good_spec
+from tests.artifact_helpers import good_spec
 
 
 @pytest.fixture
@@ -66,22 +66,6 @@ def test_write_reads_the_artifact_from_stdin_so_a_role_without_file_tools_can_wr
     assert _run(lab, capsys, "status")[1]["open"][0]["next_action"]["step"] == "review_spec"
 
 
-def test_amend_plan_reads_stdin_too(lab, capsys, monkeypatch):
-    import io
-    from dataclasses import asdict
-
-    idea = _add(lab, capsys)
-    _run(lab, capsys, "write", idea, "plan", "--file", _file(lab, "p", good_plan()))
-    monkeypatch.setenv("HERMES_ROLE", "validator")
-    _run(lab, capsys, "approve-plan", idea, "--reviewer", "v")
-    monkeypatch.setenv("HERMES_ROLE", "quant")
-    amended = good_plan()
-    amended.variants[0]["change"] = "a different range"
-    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(asdict(amended))))
-    code, d, _ = _run(lab, capsys, "amend-plan", idea, "--file", "-")
-    assert code == EXIT_OK and d["amendments"] == 1
-
-
 def test_empty_stdin_is_an_error_not_an_empty_artifact(lab, capsys, monkeypatch):
     import io
 
@@ -91,24 +75,14 @@ def test_empty_stdin_is_an_error_not_an_empty_artifact(lab, capsys, monkeypatch)
     assert code == EXIT_ERR and "stdin" in err
 
 
-def test_an_agent_role_cannot_write_the_validators_file(lab, capsys, monkeypatch):
-    from hermes.research.artifacts import Validation
+def test_an_agent_role_cannot_write_another_roles_file(lab, capsys, monkeypatch):
+    from hermes.research.artifacts import Lessons
 
     idea = _add(lab, capsys)
     monkeypatch.setenv("HERMES_ROLE", "quant")
-    code, _, err = _run(lab, capsys, "write", idea, "validation",
-                        "--file", _file(lab, "v", Validation(verdict="continue")))
-    assert code == EXIT_ERR and "validator" in err
-
-
-def test_the_plan_is_approved_by_the_validator_and_then_locked(lab, capsys, monkeypatch):
-    idea = _add(lab, capsys)
-    _run(lab, capsys, "write", idea, "plan", "--file", _file(lab, "p", good_plan()))
-    monkeypatch.setenv("HERMES_ROLE", "quant")
-    assert _run(lab, capsys, "approve-plan", idea, "--reviewer", "q")[0] == EXIT_ERR
-    monkeypatch.setenv("HERMES_ROLE", "validator")
-    code, d, _ = _run(lab, capsys, "approve-plan", idea, "--reviewer", "v1")
-    assert code == EXIT_OK and d["locked_hash"]
+    code, _, err = _run(lab, capsys, "write", idea, "lessons",
+                        "--file", _file(lab, "l", Lessons(outcome="x")))
+    assert code == EXIT_ERR and "researcher" in err
 
 
 _EST = {"model": "m", "low": 0.5, "high": 1.0, "blocked": ""}

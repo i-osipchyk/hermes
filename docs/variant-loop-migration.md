@@ -1,6 +1,7 @@
 # Variant loop — migration from the plan-based flow
 
-Status: **planned, decisions made, not started** (2026-11-25). The spec stage is done (see below); everything
+Status: **implemented** (2026-11-25), stages A to F; decision record in ADR-0020. The sections below
+are the plan it was built from; where the code differs, the ADR and the code win. The spec stage is done (see below); everything
 from stage A on is open. A new session reads this, then `docs/pipeline-design.md` § Research
 depth and the TO-BE diagram (https://claude.ai/artifact/Kw6xdRzAcNN96doWXodgk5, "TO-BE workflow",
 same style as the as-is "Hermes Pipeline Flow").

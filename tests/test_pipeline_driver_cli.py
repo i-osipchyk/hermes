@@ -1,4 +1,4 @@
-"""Phase 4 through the CLI: ``hermes pipeline run|step|validate|amend-plan|extension|
+"""Phase 4 through the CLI: ``hermes pipeline run|step|validate|extension|
 estimate-advisor`` and the merge on ``answer``. The agent boundary is replaced by a scripted
 runner (``hermes.cli._make_runner``): no agent starts."""
 
@@ -14,13 +14,13 @@ import pytest
 from hermes import cli
 from hermes.cli import EXIT_EMPTY, EXIT_ERR, EXIT_OK, main
 from hermes.research.approvals import ApprovalBook
-from hermes.research.artifacts import ArtifactStore, Lessons, Validation
+from hermes.research.artifacts import ArtifactStore, Lessons
 from hermes.research.driver import EXIT_PAUSED, ScriptedRunner
 from hermes.research.ideas import IdeaBook
 from hermes.research.ledger import RunLedger
 from hermes.research.roles import RunResult
 from hermes.research.spec_review import record_spec_review
-from tests.artifact_helpers import good_plan, good_spec
+from tests.artifact_helpers import good_spec
 from tests.pipeline_helpers import save_run
 
 
@@ -50,8 +50,6 @@ def _scripted(lab, monkeypatch, overrides=None):
         ("researcher", "write_spec"): lambda i, p: lab.store.write(i, "spec", good_spec()),
         ("validator", "review_spec"): lambda i, p: record_spec_review(
             lab.store, i, approved=True, objections=[], reviewer="v"),
-        ("quant", "write_variant"): lambda i, p: lab.store.write(i, "plan", good_plan()),
-        ("validator", "review_plan"): lambda i, p: lab.store.approve_plan(i, reviewer="v"),
         ("researcher", "reflect"): lambda i, p: lab.store.write(i, "lessons", Lessons(outcome="x")),
     }
     scripts.update(overrides or {})
@@ -100,51 +98,45 @@ def test_an_unknown_idea_is_a_bad_request(lab, capsys, monkeypatch):
     assert code == EXIT_ERR and "nope" in err
 
 
-# --- validate / amend-plan / extension ------------------------------------------
+# --- validate / extension -------------------------------------------------------
 
 
 def _testing_idea(lab, strategy="s1"):
+    """An idea on variant v0 that has been run and measured, so the loop is at reflect_iteration."""
+    from hermes.research.artifacts import Measurements
+    from hermes.research.code_review import record_review
+    from hermes.research.lookahead_check import LookaheadResult, record_lookahead
+
     idea = lab.book.add("x", source="discretionary").id
     (i,) = lab.book._load()
     i.status, i.strategy = "testing", strategy
     lab.book._save([i])
-    lab.store.write(idea, "plan", good_plan(), role="quant")
-    lab.store.approve_plan(idea, reviewer="v", role="validator")
-    save_run(lab.ledger, "k1", idea, "v1", 1)
+    lab.store.write(idea, "spec", good_spec(), role="researcher")
+    sdir = lab.tmp / "strategies"
+    (sdir / f"{strategy}.py").write_text("# s1\n")
+    record_lookahead(lab.store.root, idea, strategy, sdir / f"{strategy}.py",
+                     LookaheadResult("passed"))
+    record_review(lab.store, idea, strategy, sdir, approved=True, objections=[], reviewer="v")
+    save_run(lab.ledger, "k1", idea, "v0", 1)
+    lab.store.write(idea, "measurements", Measurements(iteration=0, run_key="k1"), role="driver")
     return idea
 
 
-def test_validate_fills_the_computed_fields_and_names_what_is_unmeasured(lab, capsys):
+def test_validate_refills_the_numbers_and_names_what_is_unmeasured(lab, capsys):
     idea = _testing_idea(lab)
     code, d, _ = _pipeline(lab, capsys, "validate", idea)
-    v = d["validation"]
+    v, m = d["validation"], d["measurements"]
     assert code == EXIT_OK and v["recommendation"] == "continue" and v["candidate_run"] == "k1"
-    assert any(m["axis"] == "deflation" for m in v["not_measured"])
+    assert any(x["axis"] == "deflation" for x in m["not_measured"])
+    assert (m["iteration"], m["run_key"]) == (0, "k1")
     assert lab.store.read(idea, "validation").verdict == ""
 
 
-def test_the_verdict_cannot_be_looser_than_the_recommendation_through_the_cli(lab, capsys,
-                                                                               monkeypatch):
-    idea = _testing_idea(lab)
-    _pipeline(lab, capsys, "validate", idea)
-    path = lab.tmp / "v.json"
-    path.write_text(json.dumps({"verdict": "ready_for_unlock", "rationale": "trust me"}))
-    monkeypatch.setenv("HERMES_ROLE", "validator")
-    code, _, err = _pipeline(lab, capsys, "write", idea, "validation", "--file", str(path))
-    assert code == EXIT_ERR and "more permissive" in err
-
-
-def test_amend_plan_withdraws_the_lock_and_archives_the_verdict(lab, capsys):
-    idea = _testing_idea(lab)
-    lab.store.write_mechanical(idea, Validation(recommendation="continue"))
-    path = lab.tmp / "p.json"
-    plan = good_plan(variants=[{"id": "v9", "axis": "horizon", "change": "c", "tests": "t",
-                                "decision_rule": "d"}])
-    path.write_text(json.dumps(plan.__dict__))
-    code, d, _ = _pipeline(lab, capsys, "amend-plan", idea, "--file", str(path))
-    assert code == EXIT_OK and d["amendments"] == 1
-    assert lab.store.read(idea, "plan").locked_hash is None
-    assert lab.store.read(idea, "validation") is None
+def test_validate_refuses_when_there_is_nothing_measured_to_refill(lab, capsys):
+    idea = lab.book.add("x", source="discretionary").id
+    lab.store.write(idea, "spec", good_spec(), role="researcher")
+    code, _, err = _pipeline(lab, capsys, "validate", idea)
+    assert code == EXIT_ERR and "write_variant" in err
 
 
 def test_estimate_advisor_computes_parks_and_blocks_the_unpriced(lab, capsys):

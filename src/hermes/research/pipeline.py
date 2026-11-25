@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .artifacts import validate_spec, variants_hash
+from .artifacts import validate_spec
 from .children import read_children
 from .code_review import find_strategy
 from .data_fetch import fetched, read_data_report, report_current
@@ -35,11 +35,6 @@ class Action:
     def to_dict(self) -> dict:
         return {"role": self.role, "step": self.step, "requires": list(self.requires),
                 "produces": list(self.produces)}
-
-
-def _locked(plan: Any) -> bool:
-    return bool(plan and plan.review.get("approved") is True
-                and plan.locked_hash == variants_hash(plan.variants))
 
 
 def _loop_action(idea: Any, spec: Any, store: Any, strategies_dir: Path | str) -> Action | None:
@@ -88,8 +83,7 @@ def _forward_declined(approvals: Any, idea_id: str) -> bool:
         for a in approvals.all(idea=idea_id))
 
 
-def next_action(idea: Any, store: Any, *, ran_variants: set[str] | None = None,
-                strategies_dir: Path | str = "strategies",
+def next_action(idea: Any, store: Any, *, strategies_dir: Path | str = "strategies",
                 approvals: Any = None) -> Action | None:
     """The next step for ``idea``, or None when nothing is waiting on any role."""
     s = idea.status
@@ -141,26 +135,6 @@ def next_action(idea: Any, store: Any, *, ran_variants: set[str] | None = None,
     return None
 
 
-def _trades(ledger: Any, key: str) -> int:
-    rec = ledger.load(key)
-    return len(rec.trades) if rec else 0
-
-
-def ran_variants(ledger: Any, idea_id: str) -> set[str]:
-    """The planned variants that have a run **with trades**. A variant that ran and never traded
-    is not a variant that ran: there is nothing to judge."""
-    return {e.meta.variant for e in ledger.entries()
-            if e.meta.idea == idea_id and e.meta.variant and _trades(ledger, e.key) > 0}
-
-
-def variants_without_trades(ledger: Any, idea_id: str) -> list[str]:
-    """Variants that were run but never traded (a filter that never fires, a window with no
-    data, a bug) — the ones ``ran_variants`` does not count."""
-    seen = {e.meta.variant for e in ledger.entries()
-            if e.meta.idea == idea_id and e.meta.variant}
-    return sorted(seen - ran_variants(ledger, idea_id))
-
-
 def status_report(book: Any, store: Any, approvals: Any, ledger: Any,
                   thesis_path: Path = DEFAULT_THESIS_PATH,
                   strategies_dir: Path | str = "strategies") -> dict:
@@ -173,8 +147,7 @@ def status_report(book: Any, store: Any, approvals: Any, ledger: Any,
                                              i.created_at or "", i.id)):
         if not idea.is_open and idea.status != "validated":
             continue
-        act = next_action(idea, store, ran_variants=ran_variants(ledger, idea.id),
-                          strategies_dir=strategies_dir, approvals=approvals)
+        act = next_action(idea, store, strategies_dir=strategies_dir, approvals=approvals)
         if act is not None:
             open_rows.append({"idea": idea.id, "title": idea.title, "status": idea.status,
                               "next_action": act.to_dict(),

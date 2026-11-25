@@ -55,11 +55,10 @@ def test_the_prompts_no_longer_teach_toml_or_heredocs(role):
 
 @pytest.mark.parametrize("role", ["researcher", "quant", "validator"])
 def test_no_agent_commits_an_artifact_through_the_cli_any_more(role):
-    """`pipeline write`, `approve-plan`, `amend-plan` and `review-code` are the owner's and the
+    """`pipeline write` and `review-code` are the owner's and the
     tests'; an agent's artifacts go through the inbox, where the hook checks them."""
     rd = load_role(role)
-    for sub in ("pipeline write", "pipeline approve-plan", "pipeline amend-plan",
-                "pipeline review-code"):
+    for sub in ("pipeline write", "pipeline review-code"):
         for prefix in ("hermes", ".venv/bin/hermes"):
             assert f"Bash({prefix} {sub}:*)" not in rd.tools_allow, (role, sub)
             assert f"Bash({prefix} {sub}:*)" in rd.tools_deny, (role, sub)
@@ -100,9 +99,9 @@ def test_only_the_validator_writes_a_code_review_and_it_does_so_through_the_inbo
 
 def test_the_decisions_that_belong_to_other_roles_are_denied_by_name():
     q, r = load_role("quant"), load_role("researcher")
-    for sub in ("holdout", "pipeline approve-plan", "pipeline answer", "pipeline validate"):
+    for sub in ("holdout", "pipeline answer", "pipeline validate"):
         assert f"Bash(hermes {sub}:*)" in q.tools_deny, sub
-    for sub in ("run", "holdout", "pipeline approve-plan", "pipeline answer"):
+    for sub in ("run", "holdout", "pipeline answer"):
         assert f"Bash(hermes {sub}:*)" in r.tools_deny, sub
 
 

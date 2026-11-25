@@ -1,17 +1,17 @@
-"""Phase 3 step 3 follow-through: a run names the plan variant it executes
-(``hermes run --idea <id> --variant <id>``), and ``hermes trials --plan`` shows what is planned
-but unrun and what ran unplanned. The variant is intent, outside the cache key."""
+"""A run names the variant of the idea's loop it executes (``hermes run --idea <id> --variant v<n>``):
+the variant the loop is on, from the strategy file the approved proposal named. The variant is
+intent, outside the cache key. Seam: ``hermes run``."""
 
 from __future__ import annotations
-
-import json
 
 import pytest
 
 from hermes.cli import EXIT_ERR, EXIT_OK, main
-from hermes.research.artifacts import ArtifactStore
+from hermes.research.artifacts import ArtifactStore, Proposal
+from hermes.research.ideas import IdeaBook
 from hermes.research.ledger import RunLedger
-from tests.artifact_helpers import good_plan
+from hermes.research.loop import record_proposal
+from tests.artifact_helpers import good_spec
 from tests.test_cli import STRATEGY
 
 
@@ -21,86 +21,67 @@ def lab(tmp_path, monkeypatch):
     sdir = tmp_path / "strategies"
     sdir.mkdir()
     (sdir / "buyhold.py").write_text(STRATEGY)
+    book = IdeaBook(tmp_path / "ideas.json", holdout_dir=tmp_path / "ideas")
+    idea = book.add("buy and hold", source="discretionary")
+    book.update(idea.id, strategy="buyhold")
     store = ArtifactStore(tmp_path / "ideas")
-    store.write("i1", "plan", good_plan(), role="quant")
-    store.approve_plan("i1", reviewer="v", role="validator")
-    return {"common": ["--dir", str(sdir), "--runs-dir", str(tmp_path / "runs")],
-            "ideas": ["--ideas-file", str(tmp_path / "ideas.json")], "tmp": tmp_path}
+    store.write(idea.id, "spec", good_spec(), role="researcher")
+    return {"common": ["--dir", str(sdir), "--runs-dir", str(tmp_path / "runs"),
+                       "--ideas-file", str(tmp_path / "ideas.json")],
+            "tmp": tmp_path, "idea": idea.id, "store": store, "sdir": sdir}
 
 
 def _run(lab, *extra):
-    return main(["run", "buyhold", *lab["common"], "--idea", "i1", "--json", "--note", "t", *extra])
+    return main(["run", "buyhold", *lab["common"], "--idea", lab["idea"], "--json", "--note", "t",
+                 *extra])
 
 
 def test_a_run_records_the_variant_it_executes(lab, capsys):
-    assert _run(lab, "--variant", "v1") == EXIT_OK
+    assert _run(lab, "--variant", "v0") == EXIT_OK
     (entry,) = RunLedger(lab["tmp"] / "runs").entries()
-    assert entry.meta.variant == "v1"
+    assert entry.meta.variant == "v0"
 
 
-def test_a_variant_that_is_not_in_the_plan_is_refused(lab, capsys):
+def test_a_variant_the_loop_is_not_on_is_refused(lab, capsys):
     assert _run(lab, "--variant", "v9") == EXIT_ERR
-    assert "v9" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "v9" in err and "v0" in err
     assert RunLedger(lab["tmp"] / "runs").entries() == []
 
 
 def test_a_variant_needs_an_idea(lab, capsys):
-    code = main(["run", "buyhold", *lab["common"], "--variant", "v1", "--json", "--note", "t"])
+    code = main(["run", "buyhold", *lab["common"], "--variant", "v0", "--json", "--note", "t"])
     assert code == EXIT_ERR and "--idea" in capsys.readouterr().err
+
+
+def test_a_variant_of_an_idea_with_no_spec_is_refused(lab, capsys):
+    code = main(["run", "buyhold", *lab["common"], "--idea", "nospec", "--variant", "v0",
+                 "--json", "--note", "t"])
+    assert code == EXIT_ERR and "spec" in capsys.readouterr().err
+
+
+def test_a_later_variant_runs_from_its_own_file_and_the_old_one_is_refused(lab, capsys):
+    (lab["sdir"] / "buyhold_v1.py").write_text(STRATEGY)
+    record_proposal(lab["store"], lab["idea"], Proposal(
+        iteration=1, recommendation="propose", axis="entry", change="c",
+        variant_name="buyhold_v1", reading="r", would_count_against="w"), reviewer="v")
+    assert _run(lab, "--variant", "v0") == EXIT_ERR                      # the loop moved on
+    assert "v1" in capsys.readouterr().err
+    code = main(["run", "buyhold_v1", *lab["common"], "--idea", lab["idea"], "--variant", "v1",
+                 "--json", "--note", "t"])
+    assert code == EXIT_OK
+    wrong = main(["run", "buyhold", *lab["common"], "--idea", lab["idea"], "--variant", "v1",
+                  "--json", "--note", "t"])
+    assert wrong == EXIT_ERR and "buyhold_v1" in capsys.readouterr().err
 
 
 def test_a_cached_run_gains_the_variant_it_is_now_claimed_for(lab, capsys):
     _run(lab)
     capsys.readouterr()
-    _run(lab, "--variant", "v2")
+    _run(lab, "--variant", "v0")
     (entry,) = RunLedger(lab["tmp"] / "runs").entries()
-    assert (entry.meta.idea, entry.meta.variant) == ("i1", "v2")
+    assert (entry.meta.idea, entry.meta.variant) == (lab["idea"], "v0")
 
 
-def test_trials_plan_lists_unrun_and_unplanned_variants(lab, capsys):
-    main(["ideas", "add", "mine", *lab["ideas"], "--json"])
-    idea = json.loads(capsys.readouterr().out)["idea"]["id"]
-    store = ArtifactStore(lab["tmp"] / "ideas")
-    store.write(idea, "plan", good_plan(), role="quant")
-    store.approve_plan(idea, reviewer="v", role="validator")
-    main(["run", "buyhold", *lab["common"], "--idea", idea, "--variant", "v1", "--json",
-          "--note", "t"])
-    capsys.readouterr()
-    assert main(["trials", idea, "--plan", *lab["common"], *lab["ideas"],
-                 "--out-dir", str(lab["tmp"] / "ideas"), "--json"]) == EXIT_OK
-    plan = json.loads(capsys.readouterr().out)["plan"]
-    assert plan["unrun"] == ["v0", "v2"] and plan["unplanned_runs"] == []
-
-
-# --- phase 4 step 4: the plan's cluster budget and the lock ----------------------
-
-
-def test_a_variant_of_an_unlocked_plan_is_refused(lab, capsys):
-    ArtifactStore(lab["tmp"] / "ideas").write(
-        "i2", "plan", good_plan(), role="quant")                  # written, never approved
-    code = main(["run", "buyhold", *lab["common"], "--idea", "i2", "--variant", "v1", "--json",
-                 "--note", "t"])
-    assert code == EXIT_ERR and "locked" in capsys.readouterr().err
-
-
-def test_the_cluster_after_the_budget_is_refused_and_a_diagnostic_stays_free(lab, capsys):
-    store = ArtifactStore(lab["tmp"] / "ideas")
-    store.write("i3", "plan", good_plan(budget={"max_clusters": 1, "max_extensions": 3}),
-                role="quant")
-    store.approve_plan("i3", reviewer="v", role="validator")
-    assert main(["run", "buyhold", *lab["common"], "--idea", "i3", "--variant", "v1", "--json",
-                 "--note", "t"]) == EXIT_OK
-    capsys.readouterr()
-
-    code = main(["run", "buyhold", *lab["common"], "--idea", "i3", "--variant", "v2", "-p",
-                 "hold=9", "--json", "--note", "t"])
-    assert code == EXIT_ERR
-    err = capsys.readouterr().err
-    assert "max_clusters" in err and "amend-plan" in err
-
-    assert main(["run", "buyhold", *lab["common"], "--idea", "i3", "--variant", "v2",
-                 "--diagnostic", "-p", "hold=9", "--json", "--note", "t"]) == EXIT_OK
-    capsys.readouterr()
-    # re-running a variant that already has a run is not a new cluster
-    assert main(["run", "buyhold", *lab["common"], "--idea", "i3", "--variant", "v1", "--json",
-                 "--note", "again"]) == EXIT_OK
+def test_a_diagnostic_may_name_any_variant(lab, capsys):
+    assert _run(lab, "--variant", "v7", "--diagnostic") == EXIT_OK

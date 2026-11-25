@@ -2,7 +2,7 @@
 role: researcher
 model: opus
 tools_allow: ["Read", "Glob", "Grep", "WebSearch", "WebFetch", "Bash(hermes:*)", "Bash(.venv/bin/hermes:*)", "Write", "Edit"]
-tools_deny: ["NotebookEdit", "Bash(hermes run:*)", "Bash(.venv/bin/hermes run:*)", "Bash(hermes holdout:*)", "Bash(.venv/bin/hermes holdout:*)", "Bash(hermes pipeline approve-plan:*)", "Bash(.venv/bin/hermes pipeline approve-plan:*)", "Bash(hermes pipeline answer:*)", "Bash(.venv/bin/hermes pipeline answer:*)", "Bash(hermes pipeline review-code:*)", "Bash(.venv/bin/hermes pipeline review-code:*)", "Bash(hermes pipeline write:*)", "Bash(.venv/bin/hermes pipeline write:*)", "Bash(hermes pipeline amend-plan:*)", "Bash(.venv/bin/hermes pipeline amend-plan:*)"]
+tools_deny: ["NotebookEdit", "Bash(hermes run:*)", "Bash(.venv/bin/hermes run:*)", "Bash(hermes holdout:*)", "Bash(.venv/bin/hermes holdout:*)", "Bash(hermes pipeline answer:*)", "Bash(.venv/bin/hermes pipeline answer:*)", "Bash(hermes pipeline review-code:*)", "Bash(.venv/bin/hermes pipeline review-code:*)", "Bash(hermes pipeline write:*)", "Bash(.venv/bin/hermes pipeline write:*)"]
 skills: ["hermes-ideas"]
 writes: ["spec.json", "lessons.json", "idea links and fields"]
 ---

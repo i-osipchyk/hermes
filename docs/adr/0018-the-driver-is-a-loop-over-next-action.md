@@ -1,6 +1,7 @@
 # The driver is a loop over `next_action`, with fresh sessions and verified outputs
 
-Status: accepted (phase 4, 2026-11). Builds on ADR-0014 (roles, state, approvals), ADR-0017
+Status: accepted (phase 4, 2026-11); the plan stage was superseded by ADR-0020 (the variant loop).
+Builds on ADR-0014 (roles, state, approvals), ADR-0017
 (guarded transitions) and ADR-0012 (the holdout is enforced).
 
 ## Problem

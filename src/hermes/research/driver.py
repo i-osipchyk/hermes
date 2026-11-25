@@ -30,12 +30,10 @@ from .approvals import ApprovalBook
 from .artifacts import (
     ArtifactStore,
     validate_lessons,
-    validate_plan,
     validate_spec,
-    validate_validation,
 )
 from .children import spawn_children
-from .code_review import MAX_CODE_ROUNDS, code_state, find_strategy, read_requests, rounds
+from .code_review import MAX_CODE_ROUNDS, find_strategy, read_requests, rounds
 from .context import build_context, render_context
 from .data_fetch import (
     read_data_report,
@@ -61,7 +59,7 @@ from .lookahead_check import (
     scan_strategy,
 )
 from .loop import LoopState, approved_proposals, loop_state, loop_variants
-from .pipeline import Action, next_action, ran_variants, variants_without_trades
+from .pipeline import Action, next_action
 from .progress import Progress
 from .reads import ReadsLog
 from .reviews import open_log
@@ -69,7 +67,7 @@ from .roles import STEP_ROLE, RoleRunner, RunResult, load_role
 from .source_catalogue import preflight
 from .spec_review import MAX_SPEC_ROUNDS, spec_rounds, spec_state
 from .trials import TrialRegistry
-from .validation_fill import REQUIRED_AXES, best_candidate, fill_loop, unmeasured_required
+from .validation_fill import REQUIRED_AXES, fill_loop, unmeasured_required
 from .violations import ViolationLog
 from .window_check import check_window
 
@@ -204,8 +202,7 @@ class Driver:
 
     def next(self, idea_id: str) -> Action | None:
         idea = self.book.get(idea_id)
-        return next_action(idea, self.store, ran_variants=ran_variants(self.ledger, idea.id),
-                           strategies_dir=self.cfg.strategies_dir, approvals=self.approvals)
+        return next_action(idea, self.store, strategies_dir=self.cfg.strategies_dir, approvals=self.approvals)
 
     def run(self, idea_id: str, *, until: str | None = None, max_steps: int | None = None,
             dry_run: bool = False) -> RunSummary:
@@ -274,9 +271,8 @@ class Driver:
         """What the driver would do with the files as they are: no role runs, nothing changes.
         Consecutive driver transitions are previewed by advancing a copy of the idea."""
         idea = self.book.get(idea_id)
-        ran = ran_variants(self.ledger, idea.id)
         for _ in range(10):
-            act = next_action(idea, self.store, ran_variants=ran,
+            act = next_action(idea, self.store,
                               strategies_dir=self.cfg.strategies_dir,
                               approvals=self.approvals)
             if act is None or idea.status == "awaiting_approval":
@@ -496,14 +492,13 @@ class Driver:
         return f"{st.variant} is unchanged since the objections; fix what the review asked for"
 
     def _strategy_problems(self, idea_id: str) -> list[str]:
-        """Build every strategy file the idea rests on (its own, and any a plan variant names)."""
+        """Build every strategy file the idea rests on (v0, the approved variants, queued files)."""
         from .code_review import strategy_names
 
         idea = self.book.get(idea_id)
         spec = self.store.read(idea_id, "spec")
         out: list[str] = []
-        for name in strategy_names(idea, self.store.read(idea_id, "plan"),
-                                   read_requests(self.store.root, idea_id),
+        for name in strategy_names(idea, read_requests(self.store.root, idea_id),
                                    loop_variants(self.store, idea_id)):
             out += [f"{name}: {p}" for p in self.strategy_checker(name, spec)]
         return out
@@ -578,18 +573,6 @@ class Driver:
             spec = self.store.read(idea_id, "spec")
             if spec is not None and not validate_spec(spec):
                 problems += self._source_problems(idea_id)   # a good spec that only lacks a link
-        pre = self._precheck(idea_id, act)
-        if pre:                                    # refused mechanically, before the Validator
-            role, step = "quant", "write_plan"
-            problems = [f"the plan cannot be reviewed yet: {p}" for p in pre]
-        if step == "validate":
-            self._say(idea_id, "⚙ measuring the candidate and filling the numbers  (driver; "
-                      "the null test replays the backtest, so this takes a while)")
-            try:
-                self._fill(idea_id)
-            except (ValueError, OSError, KeyError, RuntimeError) as e:
-                return self._stall(idea_id, act, [f"could not compute the validation: {e}"], 1, t0)
-            self._say(idea_id, "✔ numbers filled", 1)
         if step == "build_infra":
             try:
                 cwd = Path(self.devflow.start(idea_id).worktree)
@@ -647,10 +630,6 @@ class Driver:
             else:
                 self._say(idea_id, f"✔ {step} verified", 1)
             if not problems:
-                if step == "review_plan" and self._locked(idea_id):
-                    self.store.seal(idea_id, "plan")
-                if step == "validate":
-                    self.store.seal(idea_id, "validation")
                 if step == "review_iteration" and self.loop_state(idea_id).phase == "done":
                     self.store.seal(idea_id, "validation")
                 if approval is not None:
@@ -745,11 +724,6 @@ class Driver:
 
     # --- verification: outputs, not exit codes -----------------------------------------
 
-    def _locked(self, idea_id: str) -> bool:
-        plan = self.store.read(idea_id, "plan")
-        from .pipeline import _locked
-        return _locked(plan)
-
     def _spec_objected(self, idea_id: str) -> bool:
         spec = self.store.read(idea_id, "spec")
         return spec is not None and spec_state(spec, self.store, idea_id) == "objected"
@@ -757,12 +731,6 @@ class Driver:
     def _lessons_objected(self, idea_id: str) -> bool:
         les = self.store.read(idea_id, "lessons")
         return les is not None and lessons_state(les, self.store, idea_id) == "objected"
-
-    def _precheck(self, idea_id: str, act: Action) -> list[str]:
-        if act.step != "review_plan":
-            return []
-        plan = self.store.read(idea_id, "plan")
-        return validate_plan(plan) if plan is not None else ["there is no plan.json"]
 
     def _verify(self, idea_id: str, step: str) -> list[str]:
         s = self.store
@@ -782,34 +750,8 @@ class Driver:
             if les is None or lessons_state(les, s, idea_id) == "pending":
                 return ["the lessons were neither approved nor given objections"]
             return []
-        if step == "write_plan":
-            plan = s.read(idea_id, "plan")
-            return ["plan.json was not written"] if plan is None else validate_plan(plan)
-        if step == "review_plan":
-            plan = s.read(idea_id, "plan")
-            if plan is None:
-                return ["plan.json is missing"]
-            if self._locked(idea_id) or plan.review.get("objections"):
-                return []                          # approved, or sent back with objections
-            return ["the plan was neither approved nor given objections"]
         if step == "write_variant":
             return self._variant_problems(idea_id)
-        if step == "run_variants":
-            plan = s.read(idea_id, "plan")
-            ran = ran_variants(self.ledger, idea_id)
-            missing = [v["id"] for v in (plan.variants if plan else []) if v["id"] not in ran]
-            if not missing:
-                return []
-            st = code_state(self.book.get(idea_id), plan, s, self.cfg.strategies_dir)
-            if st.pending or st.objected:       # the code changed to fix it: it is read before it runs
-                return []
-            silent = [v for v in missing if v in variants_without_trades(self.ledger, idea_id)]
-            if silent:
-                return [f"variant(s) {', '.join(silent)} ran but produced no trades, so there is "
-                        "nothing to judge. Find out why with `hermes run … --diagnostic` (a window "
-                        "with no data, a filter that never fires, a bug) and fix the strategy; "
-                        "an edit is read by the Validator before it runs again"]
-            return [f"variants not run: {', '.join(missing)}"]
         if step == "review_code":
             st = self.loop_state(idea_id)
             if st.phase == "review_code":
@@ -819,9 +761,6 @@ class Driver:
             return []
         if step == "fix_variant":
             return self._variant_problems(idea_id, fixing=True)
-        if step == "validate":
-            v = s.read(idea_id, "validation")
-            return ["validation.json was not written"] if v is None else validate_validation(v)
         if step == "reflect_iteration":
             n = self.loop_state(idea_id).iteration
             p = s.read(idea_id, "proposal")
@@ -835,11 +774,6 @@ class Driver:
                         "(`hermes pipeline schema iteration_review`); a `continue` needs the "
                         "Quant's proposal to approve"]
             return []
-        if step == "amend_plan":
-            plan = s.read(idea_id, "plan")
-            if plan is None or self._locked(idea_id):
-                return ["the plan was not amended (`hermes pipeline amend-plan`)"]
-            return validate_plan(plan)
         if step == "reflect":
             lessons = s.read(idea_id, "lessons")
             if lessons is None:
@@ -1061,14 +995,6 @@ class Driver:
         return {"run_key": payload["run_key"],
                 "num_trades": (payload.get("metrics") or {}).get("num_trades", 0)}
 
-    def _measure_candidate(self, idea_id: str, registry: TrialRegistry) -> None:
-        """Run the axes the recommendation needs on the candidate, if its stored analysis lacks
-        them. Without this the first fill answers "not measured: validation, deflation, null",
-        the Validator says ``continue``, and the Quant is sent to amend a plan that was fine."""
-        key, _sharpe = best_candidate(idea_id, ledger=self.ledger, registry=registry)
-        if key and unmeasured_required(self.ledger, key):
-            self.analyzer(idea_id, key)
-
     def _cli_analyze(self, idea_id: str, run_key: str) -> None:
         """``hermes analyze <key> --axes validation,deflation,null,costs``: the null test replays the
         backtest many times, so this is the expensive part of the step. The analysis writes
@@ -1086,18 +1012,6 @@ class Driver:
             code = main(argv)
         if code not in (EXIT_OK, EXIT_EMPTY):       # EXIT_EMPTY: an axis could not run; the fill says so
             raise RuntimeError(f"hermes analyze {run_key} failed (exit {code})")
-
-    def _fill(self, idea_id: str) -> None:
-        registry = TrialRegistry(self.ledger, self.book, ReadsLog(self.cfg.ideas_dir))
-        self._measure_candidate(idea_id, registry)
-        if self.filler is None:
-            from .validation_fill import fill_validation
-            validation = fill_validation(idea_id, book=self.book, store=self.store,
-                                         ledger=self.ledger, registry=registry,
-                                         reads=ReadsLog(self.cfg.ideas_dir))
-        else:
-            validation = self.filler(idea_id, self)
-        self.store.write_mechanical(idea_id, validation, role="validator")
 
     def _cli_unlock(self, idea_id: str, run_key: str) -> None:
         from ..cli import EXIT_EMPTY, EXIT_OK, main

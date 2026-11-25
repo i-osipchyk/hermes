@@ -1,7 +1,7 @@
 """The context pack — what one iteration needs, in one command.
 
 A fresh session starts from this instead of reading every idea record: the idea, its spec,
-the plan joined to the runs that executed it, the trial clusters and where each count came
+the variant loop so far, the trial clusters and where each count came
 from, the validator's view and the holdout state, the lessons of its parent and of the ideas
 that informed it, the part of the thesis that concerns its tags, and its open approvals.
 Deterministic (no clock, sorted keys) and size-capped (``render_context``).
@@ -14,7 +14,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from .artifacts import PLAN_AXES
+from .artifacts import AXES
 from .data_fetch import read_data_report
 from .lookahead_check import read_lookahead
 from .source_catalogue import catalogue_doc
@@ -33,16 +33,14 @@ def build_context(idea_id: str, *, book: Any, store: Any, ledger: Any, registry:
     record = idea.to_dict()
     record["history"] = record["history"][-HISTORY_TAIL:]
     spec = store.read(idea.id, "spec")
-    plan = store.read(idea.id, "plan")
     validation = store.read(idea.id, "validation")
     from .code_review import read_reviews
     code_reviews = read_reviews(store.root, idea.id)
-    plan_review = store.read(idea.id, "plan_review")
     lessons_review = store.read(idea.id, "lessons_review")
     code_state_section = None
     if strategies_dir is not None and idea.strategy:
         from .code_review import code_state
-        cs = code_state(idea, plan, store, strategies_dir)
+        cs = code_state(idea, store, strategies_dir)
         code_state_section = {"approved": cs.approved, "pending": cs.pending,
                               "objected": cs.objected, "missing": cs.missing,
                               "unchecked": cs.unchecked, "leaky": cs.leaky}
@@ -59,17 +57,6 @@ def build_context(idea_id: str, *, book: Any, store: Any, ledger: Any, registry:
     lookahead_section = read_lookahead(store.root, idea.id)[-HISTORY_TAIL:]
 
     runs = [e for e in ledger.entries() if e.meta.idea == idea.id]
-    plan_section = None
-    if plan is not None:
-        variants = []
-        for v in plan.variants:
-            keys = sorted(e.key for e in runs if e.meta.variant == v.get("id"))
-            variants.append({**v, "ran": bool(keys),
-                             "runs": [{"key": k, "note": next(
-                                 e.meta.note for e in runs if e.key == k)} for k in keys]})
-        plan_section = {"variants": variants, "budget": plan.budget, "review": plan.review,
-                        "locked": bool(plan.locked_hash)}
-
     eff = registry.effective_trials(idea.id)
     clusters = []
     for c in registry.clusters(idea.id):
@@ -108,9 +95,7 @@ def build_context(idea_id: str, *, book: Any, store: Any, ledger: Any, registry:
         "spec": asdict(spec) if spec else None,
         "data": {"report": read_data_report(store.root, idea.id),
                  "sources": catalogue_doc()},          # what spec.sources may name, and when
-        "axes": {"choose_from": list(PLAN_AXES), "always_fixed": ["instrument"]},
-        "plan": plan_section,
-        "plan_reviews": plan_review.reviews if plan_review else [],
+        "axes": {"choose_from": list(AXES), "always_fixed": ["instrument"]},
         "spec_reviews": spec_entries(store, idea.id),
         "lessons_reviews": lessons_review.reviews if lessons_review else [],
         "code_review": {"reviews": code_reviews} if code_reviews else None,

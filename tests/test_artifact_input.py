@@ -14,7 +14,6 @@ from hermes.research.artifact_templates import TEMPLATES
 from hermes.research.artifacts import (
     ArtifactStore,
     artifact_from_dict,
-    validate_plan,
     validate_spec,
 )
 from hermes.research.ideas import IdeaBook
@@ -59,7 +58,8 @@ def test_empty_stdin_still_says_how_to_fix_it(lab, monkeypatch, capsys):
 
 # --- the schema command ---------------------------------------------------------------
 
-AGENT_ARTIFACTS = ["spec", "plan", "validation", "lessons", "plan_review", "code_review"]
+AGENT_ARTIFACTS = ["spec", "lessons", "proposal", "iteration_review", "spec_review",
+                   "lessons_review", "code_review"]
 
 
 @pytest.mark.parametrize("artifact", AGENT_ARTIFACTS)
@@ -67,13 +67,17 @@ def test_every_schema_is_a_json_object(artifact):
     assert isinstance(json.loads(TEMPLATES[artifact]), dict)
 
 
-@pytest.mark.parametrize("artifact", ["spec", "plan", "validation", "lessons"])
+@pytest.mark.parametrize("artifact", ["spec", "lessons", "proposal"])
 def test_a_stored_artifacts_schema_loads_as_that_artifact(artifact):
     assert artifact_from_dict(artifact, json.loads(TEMPLATES[artifact])) is not None
 
 
-def test_the_plan_example_is_a_structurally_valid_plan():
-    assert validate_plan(artifact_from_dict("plan", json.loads(TEMPLATES["plan"]))) == []
+def test_the_proposal_example_is_a_structurally_valid_proposal():
+    from hermes.research.artifacts import validate_proposal
+    from tests.artifact_helpers import good_spec
+    p = artifact_from_dict("proposal", json.loads(TEMPLATES["proposal"]))
+    p.axis, p.variant_name = "entry", "s_v1"
+    assert validate_proposal(p, good_spec(), {}) == []
 
 
 def test_the_spec_example_names_the_fields_a_spec_needs():
@@ -89,7 +93,8 @@ def test_the_spec_example_declares_its_axes_correctly():
 
 
 def test_the_review_schemas_show_the_fields_the_inbox_reads():
-    assert {"approved", "objections", "reviewer"} <= set(json.loads(TEMPLATES["plan_review"]))
+    assert {"approved", "objections", "reviewer"} <= set(json.loads(TEMPLATES["spec_review"]))
+    assert {"verdict", "rationale", "failure"} <= set(json.loads(TEMPLATES["iteration_review"]))
     assert {"strategy", "approved", "objections", "reviewer"} <= set(
         json.loads(TEMPLATES["code_review"]))
 

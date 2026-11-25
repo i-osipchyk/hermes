@@ -17,7 +17,7 @@ from hermes.research.ledger import RunLedger
 from hermes.research.reads import ReadsLog
 from hermes.research.thesis import ensure_template
 from hermes.research.trials import TrialRegistry
-from tests.artifact_helpers import good_plan, good_spec
+from tests.artifact_helpers import good_spec
 from tests.test_trials import _returns, _save, _trades
 
 
@@ -39,8 +39,6 @@ def lab(tmp_path):
                                               surprises=["costs ate it"]), role="researcher")
     idea = book.add("child idea", tags=["gold"], parent=parent.id)
     store.write(idea.id, "spec", good_spec(), role="researcher")
-    store.write(idea.id, "plan", good_plan(), role="quant")
-    store.approve_plan(idea.id, reviewer="v", role="validator")
     for n, variant in enumerate(("v1", None)):
         key = f"{idea.id}-{n}"
         _save(ledger, key, _returns(n + 1), _trades([n + 1, n + 20]), idea=idea.id, minute=n)
@@ -62,7 +60,7 @@ def _build(lab, idea=None):
 
 def test_the_pack_has_every_section_the_iteration_needs(lab):
     ctx = _build(lab)
-    assert list(ctx) == ["idea", "spec", "data", "axes", "plan", "plan_reviews", "spec_reviews",
+    assert list(ctx) == ["idea", "spec", "data", "axes", "spec_reviews",
                          "lessons_reviews", "code_review",
                          "code_state",
                          "lookahead",
@@ -78,15 +76,23 @@ def test_the_pack_names_the_axes_a_spec_may_open_and_the_one_that_is_always_fixe
     assert "entry" in axes["choose_from"] and axes["always_fixed"] == ["instrument"]
 
 
-def test_the_pack_lists_the_plan_review_history(lab):
-    reviews = _build(lab)["plan_reviews"]
-    assert [r["approved"] for r in reviews] == [True] and reviews[0]["reviewer"] == "v"
+def test_there_is_no_plan_in_the_pack(lab):
+    ctx = _build(lab)
+    assert "plan" not in ctx and "plan_reviews" not in ctx and "loop" not in ctx
 
 
-def test_the_plan_is_joined_to_the_runs_that_executed_each_variant(lab):
-    variants = {v["id"]: v for v in _build(lab)["plan"]["variants"]}
-    assert variants["v1"]["ran"] is True and len(variants["v1"]["runs"]) == 1
-    assert variants["v2"]["ran"] is False and variants["v2"]["runs"] == []
+def test_once_a_variant_is_measured_the_loop_is_in_the_pack_with_each_variants_runs(lab):
+    from hermes.research.artifacts import Measurements
+    lab["store"].write(lab["idea"].id, "measurements", Measurements(iteration=0, variant="s1"),
+                       role="driver")
+    lab["book"].update(lab["idea"].id, strategy="s1")
+    ctx = _build(lab)
+    assert ctx["measurements"]["variant"] == "s1"
+    loop = ctx["loop"]
+    assert loop["iteration"] == 0 and loop["capacity_left"] == 4
+    assert loop["open_axes"] == ["entry", "regime_filter"] and loop["axes_used"] == {}
+    (v0,) = loop["variants"]
+    assert (v0["id"], v0["axis"], v0["strategy"]) == ("v0", "baseline", "s1")
 
 
 def test_trial_clusters_come_with_their_counts_and_where_they_came_from(lab):
@@ -144,7 +150,7 @@ def test_hermes_pipeline_context_prints_the_pack(lab, capsys, monkeypatch):
     monkeypatch.setenv("HERMES_IDEAS_DIR", str(lab["tmp"] / "ideas"))
     assert main(["pipeline", "context", lab["idea"].id, *_argv(lab), "--json"]) == EXIT_OK
     d = json.loads(capsys.readouterr().out)
-    assert d["idea"]["title"] == "child idea" and "plan" in d
+    assert d["idea"]["title"] == "child idea" and "spec" in d
 
 
 def test_reading_another_ideas_context_is_logged_as_a_read_of_that_idea(lab, capsys, monkeypatch):

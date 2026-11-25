@@ -69,7 +69,7 @@ class RunMeta:
     # cache key; defaulted so older rows still load.
     idea: str | None = None
     kind: str = "trial"
-    # The plan variant (plan.json) this run executes; likewise outside the cache key.
+    # The variant (v0, v1, ...) of the idea's loop this run executes; likewise outside the cache key.
     variant: str | None = None
 
     @property

@@ -14,10 +14,10 @@ from dataclasses import asdict
 import pytest
 
 from hermes.cli import main
-from hermes.research.artifacts import ArtifactStore, Lessons, Validation
+from hermes.research.artifacts import ArtifactStore, Lessons
 from hermes.research.code_review import read_reviews
 from hermes.research.ideas import IdeaBook
-from tests.artifact_helpers import good_plan, good_spec
+from tests.artifact_helpers import good_spec
 
 
 @pytest.fixture
@@ -79,12 +79,10 @@ def test_a_role_with_no_inbox_step_may_write_nothing(lab, capsys, monkeypatch):
 @pytest.mark.parametrize("role,step,file", [
     ("researcher", "write_spec", "spec.json"),
     ("researcher", "reflect", "lessons.json"),
-    ("quant", "write_plan", "plan.json"),
-    ("quant", "amend_plan", "plan.json"),
-    ("validator", "review_plan", "plan_review.json"),
+    ("quant", "reflect_iteration", "proposal.json"),
     ("validator", "review_spec", "spec_review.json"),
     ("validator", "review_code", "code_review.json"),
-    ("validator", "validate", "validation.json"),
+    ("validator", "review_iteration", "iteration_review.json"),
 ])
 def test_each_step_may_write_its_own_inbox_file_and_no_other(lab, capsys, monkeypatch,
                                                               role, step, file):
@@ -98,11 +96,11 @@ def test_each_step_may_write_its_own_inbox_file_and_no_other(lab, capsys, monkey
 def test_the_quant_may_also_write_strategy_files_and_nothing_else_in_the_repo(
         lab, capsys, monkeypatch):
     ok = lab["tmp"] / "strategies" / "fam" / "s.py"
-    code, _ = _hook(lab, capsys, monkeypatch, "pre", ok, role="quant", step="write_strategy")
+    code, _ = _hook(lab, capsys, monkeypatch, "pre", ok, role="quant", step="write_variant")
     assert code == 0
     for bad in (lab["tmp"] / "src" / "hermes" / "x.py", lab["tmp"] / "strategies" / ".." / "x.py"):
         code, err = _hook(lab, capsys, monkeypatch, "pre", bad, role="quant",
-                          step="write_strategy")
+                          step="write_variant")
         assert code == 2, bad
 
 
@@ -138,8 +136,7 @@ def _post(lab, capsys, monkeypatch, artifact, *, role, step, name=None, text=Non
 
 
 def artifact_name(a):
-    return {"Spec": "spec", "Plan": "plan", "Lessons": "lessons",
-            "Validation": "validation"}[type(a).__name__]
+    return {"Spec": "spec", "Lessons": "lessons", "Proposal": "proposal"}[type(a).__name__]
 
 
 def test_a_valid_spec_is_committed_and_leaves_the_inbox(lab, capsys, monkeypatch):
@@ -165,17 +162,17 @@ def test_a_file_that_is_not_a_json_object_is_refused_not_a_crash(lab, capsys, mo
 
 
 def test_a_file_for_another_step_is_refused(lab, capsys, monkeypatch):
-    code, err, path = _post(lab, capsys, monkeypatch, good_plan(), role="researcher",
+    code, err, path = _post(lab, capsys, monkeypatch, Lessons(outcome="o"), role="researcher",
                             step="write_spec")
     assert code == 2 and "write_spec" in err and path.exists()
-    assert lab["store"].read(lab["id"], "plan") is None
+    assert lab["store"].read(lab["id"], "lessons") is None
 
 
 def test_a_file_outside_the_inbox_is_not_the_post_hooks_business(lab, capsys, monkeypatch):
     other = lab["tmp"] / "strategies" / "s.py"
     other.parent.mkdir()
     other.write_text("x = 1\n")
-    code, err = _hook(lab, capsys, monkeypatch, "post", other, role="quant", step="write_strategy")
+    code, err = _hook(lab, capsys, monkeypatch, "post", other, role="quant", step="write_variant")
     assert code == 0 and err == ""
 
 
@@ -195,100 +192,25 @@ def test_lessons_for_a_rejected_idea_need_the_failure_and_are_refused_without_it
     assert code == 2 and "failure" in err and path.exists()
 
 
-def test_a_valid_verdict_is_committed(lab, capsys, monkeypatch):
-    v = Validation(verdict="continue", rationale="the gate is not met yet")
-    code, err, path = _post(lab, capsys, monkeypatch, v, role="validator", step="validate")
+def test_a_valid_proposal_is_committed_by_the_quant_through_the_inbox(lab, capsys, monkeypatch):
+    from hermes.research.artifacts import Proposal
+    lab["store"].write(lab["id"], "spec", good_spec(), role="researcher")
+    p = Proposal(iteration=1, recommendation="propose", reading="r", axis="entry", change="c",
+                 variant_name="s_v1", would_count_against="w")
+    code, err, path = _post(lab, capsys, monkeypatch, p, role="quant", step="reflect_iteration")
     assert code == 0 and not path.exists()
-    assert lab["store"].read(lab["id"], "validation").verdict == "continue"
+    assert lab["store"].read(lab["id"], "proposal").variant_name == "s_v1"
 
 
-def test_a_verdict_looser_than_the_computed_recommendation_is_refused_with_the_reason(
+def test_an_invalid_proposal_is_refused_with_the_problems_and_stays_for_a_fix(
         lab, capsys, monkeypatch):
-    lab["store"].write_mechanical(lab["id"], Validation(recommendation="reject",
-                                                        recommendation_reason="DSR 0.03"),
-                                  role="validator")
-    v = Validation(verdict="ready_for_unlock", rationale="looks fine", candidate_run="k")
-    code, err, path = _post(lab, capsys, monkeypatch, v, role="validator", step="validate")
-    assert code == 2 and "more permissive" in err and "DSR 0.03" in err and path.exists()
-    assert lab["store"].read(lab["id"], "validation").verdict == ""
-
-
-def test_a_valid_plan_is_committed_by_the_quant(lab, capsys, monkeypatch):
-    code, err, path = _post(lab, capsys, monkeypatch, good_plan(), role="quant", step="write_plan")
-    assert code == 0 and not path.exists()
-    assert lab["store"].read(lab["id"], "plan").variants == good_plan().variants
-
-
-def test_an_invalid_plan_is_refused_with_the_problems(lab, capsys, monkeypatch):
-    bad = good_plan(budget={"max_clusters": 4, "max_extensions": 9})
-    code, err, path = _post(lab, capsys, monkeypatch, bad, role="quant", step="write_plan")
-    assert code == 2 and "extensions" in err and path.exists()
-
-
-def test_a_plan_that_changes_locked_variants_is_refused_as_plan_locked(lab, capsys, monkeypatch):
-    lab["store"].write(lab["id"], "plan", good_plan(), role="quant")
-    lab["store"].approve_plan(lab["id"], reviewer="v", role="validator")
-    edited = good_plan(variants=good_plan().variants[:2])
-    code, err, path = _post(lab, capsys, monkeypatch, edited, role="quant", step="write_plan")
-    assert code == 2 and "locked" in err and "amendment" in err and path.exists()
-
-
-def test_an_amendment_unlocks_the_plan_and_is_recorded(lab, capsys, monkeypatch):
-    lab["store"].write(lab["id"], "plan", good_plan(), role="quant")
-    lab["store"].approve_plan(lab["id"], reviewer="v", role="validator")
-    edited = good_plan(variants=good_plan().variants[:2])
-    code, err, path = _post(lab, capsys, monkeypatch, edited, role="quant", step="amend_plan")
-    plan = lab["store"].read(lab["id"], "plan")
-    assert code == 0 and not path.exists()
-    assert plan.locked_hash is None and len(plan.amendments) == 1 and len(plan.variants) == 2
-
-
-def _review_plan(lab, capsys, monkeypatch, body, *, name="plan_review.json"):
-    path = lab["ideas"] / lab["id"] / "inbox" / name
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(body))
-    code, err = _hook(lab, capsys, monkeypatch, "post", path, role="validator",
-                      step="review_plan", idea=lab["id"])
-    return code, err, path
-
-
-def test_approving_a_plan_through_the_inbox_locks_it(lab, capsys, monkeypatch):
-    lab["store"].write(lab["id"], "plan", good_plan(), role="quant")
-    code, err, path = _review_plan(lab, capsys, monkeypatch, {"approved": True, "objections": [],
-                                                              "reviewer": "v1"})
-    plan = lab["store"].read(lab["id"], "plan")
-    assert code == 0 and not path.exists()
-    assert plan.locked_hash and plan.review["reviewer"] == "v1"
-    assert [e["approved"] for e in lab["store"].read(lab["id"], "plan_review").reviews] == [True]
-
-
-def test_objecting_through_the_inbox_sends_the_plan_back_and_is_logged(lab, capsys, monkeypatch):
-    lab["store"].write(lab["id"], "plan", good_plan(), role="quant")
-    code, err, path = _review_plan(lab, capsys, monkeypatch, {
-        "approved": False, "objections": ["v1 has no lookback"], "reviewer": "v1"})
-    plan = lab["store"].read(lab["id"], "plan")
-    assert code == 0 and not path.exists() and plan.locked_hash is None
-    assert plan.review["objections"] == ["v1 has no lookback"]
-    assert lab["store"].read(lab["id"], "plan_review").reviews[0]["objections"] == [
-        "v1 has no lookback"]
-
-
-@pytest.mark.parametrize("body,needle", [
-    ({"approved": True, "objections": ["x"]}, "not both"),
-    ({"approved": False, "objections": []}, "objection"),
-    ({"objections": ["x"]}, "approved"),
-])
-def test_a_plan_review_must_approve_or_object_not_both_or_neither(
-        lab, capsys, monkeypatch, body, needle):
-    lab["store"].write(lab["id"], "plan", good_plan(), role="quant")
-    code, err, path = _review_plan(lab, capsys, monkeypatch, body)
-    assert code == 2 and needle in err and path.exists()
-    assert lab["store"].read(lab["id"], "plan").locked_hash is None
-
-
-def test_a_plan_review_with_no_plan_is_refused(lab, capsys, monkeypatch):
-    code, err, _ = _review_plan(lab, capsys, monkeypatch, {"approved": True, "objections": []})
-    assert code == 2 and "plan" in err
+    from hermes.research.artifacts import Proposal
+    lab["store"].write(lab["id"], "spec", good_spec(), role="researcher")
+    p = Proposal(iteration=1, recommendation="propose", reading="r", axis="instrument",
+                 change="c", variant_name="s_v1", would_count_against="w")
+    code, err, path = _post(lab, capsys, monkeypatch, p, role="quant", step="reflect_iteration")
+    assert code == 2 and "instrument" in err and path.exists()
+    assert lab["store"].read(lab["id"], "proposal") is None
 
 
 def _review_code(lab, capsys, monkeypatch, body, *, with_file=True):

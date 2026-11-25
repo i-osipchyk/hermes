@@ -4,40 +4,12 @@ trades; the step is retried, and an edit that fixes it goes through review befor
 
 import pytest
 
-from hermes.research.pipeline import ran_variants, variants_without_trades
-from tests.pipeline_helpers import Project, save_run
+from tests.pipeline_helpers import Project
 
 
 @pytest.fixture
 def proj(tmp_path):
     return Project(tmp_path)
-
-
-def _save(proj, key, idea, variant, seed=1, *, trades=True):
-    save_run(proj.ledger, key, idea, variant, seed)
-    if not trades:
-        path = proj.ledger.path / key / "result.json"
-        import json
-        data = json.loads(path.read_text()) if path.exists() else None
-        assert data is not None, "ledger layout changed"
-        data["trades"] = []
-        path.write_text(json.dumps(data))
-
-
-def test_a_variant_that_never_traded_is_not_counted_as_run(proj):
-    idea = proj.idea()
-    _save(proj, "a", idea, "v1")
-    _save(proj, "b", idea, "v2", trades=False)
-    assert ran_variants(proj.ledger, idea) == {"v1"}
-    assert variants_without_trades(proj.ledger, idea) == ["v2"]
-
-
-def test_a_second_run_of_the_variant_that_does_trade_counts_it(proj):
-    idea = proj.idea()
-    _save(proj, "b", idea, "v2", trades=False)
-    _save(proj, "c", idea, "v2", seed=5)
-    assert ran_variants(proj.ledger, idea) == {"v2"} and variants_without_trades(
-        proj.ledger, idea) == []
 
 
 def test_a_variant_that_never_traded_goes_to_the_quant_with_the_reason_then_runs_again(proj):

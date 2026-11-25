@@ -1,6 +1,5 @@
-"""Phase 4 (docs/phase-4-roles-and-pipeline-plan.md §2–4): the Validator's files are sealed
-read-only after it writes them, the computed recommendation can only be tightened, and a plan
-that explores one axis is refused. Seam: ``ArtifactStore``."""
+"""The Validator's files are sealed read-only after it writes them, and the computed
+recommendation can only be tightened. Seam: ``ArtifactStore``."""
 
 import os
 
@@ -11,10 +10,8 @@ from hermes.research.artifacts import (
     ArtifactStore,
     Validation,
     VerdictLoosened,
-    validate_plan,
     validate_validation,
 )
-from tests.artifact_helpers import good_plan, good_spec
 
 
 @pytest.fixture
@@ -79,19 +76,13 @@ def test_a_sealed_file_cannot_be_written_again(store):
                     role="validator")
 
 
-def test_a_new_round_unseals_and_amending_a_plan_archives_the_old_verdict(store):
-    store.write("i1", "spec", good_spec(), role="researcher")
-    store.write("i1", "plan", good_plan(), role="quant")
-    store.approve_plan("i1", reviewer="v", role="validator")
+def test_a_new_round_unseals_the_file_for_the_next_fill(store):
     _filled(store)
-    store.seal("i1", "plan")
     store.seal("i1", "validation")
-
-    store.amend_plan("i1", good_plan(), role="quant")
-
-    assert store.read("i1", "validation") is None
-    assert store.path("i1", "validation").with_name("validation.round1.json").exists()
-    assert store.read("i1", "plan").locked_hash is None
+    assert store.is_sealed("i1", "validation")
+    _filled(store, "reject")                        # write_mechanical unseals first
+    assert not store.is_sealed("i1", "validation")
+    assert store.read("i1", "validation").recommendation == "reject"
 
 
 def test_validation_shape_needs_a_rationale_and_a_failure_for_reject():
@@ -102,14 +93,3 @@ def test_validation_shape_needs_a_rationale_and_a_failure_for_reject():
     ok = Validation(verdict="reject", rationale="r",
                     failure={"kind": "no_edge", "assumption": "momentum"})
     assert validate_validation(ok) == []
-
-
-def test_a_plan_whose_variants_mostly_share_an_axis_is_refused():
-    one_axis = [{"id": f"v{i}", "axis": "entry", "change": "c", "tests": "t",
-                 "decision_rule": "d"} for i in range(3)]
-    assert any("same axis" in p for p in validate_plan(good_plan(variants=one_axis)))  # no baseline too
-    mixed = one_axis[:1] + [{**one_axis[1], "axis": "exit"}, {**one_axis[2], "axis": "horizon"}]
-    base = {"id": "base", "axis": "baseline", "change": "none", "tests": "t", "decision_rule": "d"}
-    assert any("same axis" in p for p in validate_plan(good_plan(variants=[base, *one_axis])))
-    assert validate_plan(good_plan(variants=[base, *mixed])) == []
-    assert validate_plan(good_plan(variants=[base, *one_axis[:1]])) == []   # one variant: nothing to spread

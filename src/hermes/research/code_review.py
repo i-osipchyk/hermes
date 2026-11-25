@@ -9,8 +9,8 @@ after approval — to fix a bug mid-test, or a new variant file — is unreviewe
 trial run of it is refused (``hermes run --idea``). The hash is computed here, not claimed by
 the reviewer.
 
-What is reviewed: the idea's strategy and any file a plan variant names in its optional
-``strategy`` field. Hermes cannot decide that code is *correct*; this is the second pair of
+What is reviewed: the idea's strategy (v0), every variant file the loop approved, and any file
+queued by a refused trial. Hermes cannot decide that code is *correct*; this is the second pair of
 eyes ADR-0014 asks for, with a record of what it looked at.
 """
 
@@ -38,15 +38,15 @@ def requests_path(ideas_dir: Path | str, idea_id: str) -> Path:
 
 
 def read_requests(ideas_dir: Path | str, idea_id: str) -> list[str]:
-    """Strategy files queued for review after the plan was locked."""
+    """Strategy files queued for review (a refused trial, or ``submit-code``)."""
     path = requests_path(ideas_dir, idea_id)
     return list(json.loads(path.read_text())) if path.exists() else []
 
 
 def request_review(ideas_dir: Path | str, idea_id: str, name: str) -> list[str]:
-    """Queue a strategy file for the Validator. A variant that needs its own code is written
-    after the plan is locked (the plan cannot name it), so the file has to announce itself: a
-    refused trial does it, or the Quant says so with ``hermes pipeline submit-code``."""
+    """Queue a strategy file for the Validator when it is not one the loop knows (a helper or a
+    sibling base): a refused trial does it, or the Quant says so with
+    ``hermes pipeline submit-code``."""
     names = read_requests(ideas_dir, idea_id)
     if name not in names:
         names.append(name)
@@ -56,15 +56,11 @@ def request_review(ideas_dir: Path | str, idea_id: str, name: str) -> list[str]:
     return names
 
 
-def strategy_names(idea: Any, plan: Any, requested: list[str] | tuple[str, ...] = (),
+def strategy_names(idea: Any, requested: list[str] | tuple[str, ...] = (),
                    loop_variants: list[str] | tuple[str, ...] = ()) -> list[str]:
-    """The strategy files an idea rests on: its own, any a plan variant names, the variants the
-    loop approved, and any queued for review since."""
+    """The strategy files an idea rests on: its own, the variants the loop approved, and any
+    queued for review since."""
     names = [idea.strategy] if idea.strategy else []
-    for v in (plan.variants if plan else []):
-        n = str(v.get("strategy") or "").strip()
-        if n and n not in names:
-            names.append(n)
     for n in [*loop_variants, *requested]:
         if n and n not in names:
             names.append(n)
@@ -106,13 +102,13 @@ def read_reviews(ideas_dir: Path | str, idea_id: str) -> list[dict]:
             for e in open_log(ideas_dir, idea_id).entries("code")]
 
 
-def code_state(idea: Any, plan: Any, store: Any, strategies_dir: Path | str) -> CodeState:
+def code_state(idea: Any, store: Any, strategies_dir: Path | str) -> CodeState:
     from .loop import loop_variants
 
     reviews = read_reviews(store.root, idea.id)
     checks = read_lookahead(store.root, idea.id)
     out = CodeState()
-    for name in strategy_names(idea, plan, read_requests(store.root, idea.id),
+    for name in strategy_names(idea, read_requests(store.root, idea.id),
                                loop_variants(store, idea.id)):
         path = find_strategy(strategies_dir, name)
         if path is None:

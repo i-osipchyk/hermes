@@ -1,31 +1,27 @@
-"""Phase 3 step 3 (docs/phase-3-memory-and-state-plan.md): per-idea artifacts.
+"""Per-idea artifacts.
 
-Seams: ``ArtifactStore`` (typed read/write, role permissions, plan lock), ``validate_spec`` /
-``validate_plan`` (structural checks only), and the ``quantified`` / ``testing`` transitions
-of ``IdeaBook``, which now need a valid spec and a locked, reviewed plan."""
+Seams: ``ArtifactStore`` (typed read/write, role permissions), ``validate_spec`` (structural
+checks only), and the ``quantified`` / ``testing`` transitions of ``IdeaBook``, which need a valid
+spec."""
 
 from __future__ import annotations
 
 import json
-from dataclasses import replace
 
 import pytest
 
 from hermes.research.artifacts import (
-    PLAN_AXES,
+    AXES,
     ArtifactPermission,
     ArtifactStore,
     Lessons,
-    PlanLocked,
-    PlanReview,
+    Measurements,
+    Proposal,
     Validation,
-    plan_rounds,
-    validate_plan,
     validate_spec,
-    variants_hash,
 )
 from hermes.research.ideas import IdeaBook, IllegalTransition
-from tests.artifact_helpers import good_plan, good_spec
+from tests.artifact_helpers import good_spec
 
 
 @pytest.fixture
@@ -78,7 +74,8 @@ def test_an_unknown_artifact_name_is_refused(store):
 
 @pytest.mark.parametrize("name,artifact,allowed,denied", [
     ("spec", good_spec(), ["researcher", "quant"], ["validator", "developer"]),
-    ("plan", good_plan(), ["quant", "validator"], ["researcher"]),
+    ("proposal", Proposal(iteration=1), ["quant"], ["researcher", "validator"]),
+    ("measurements", Measurements(iteration=0), ["driver"], ["quant", "validator"]),
     ("validation", Validation(verdict="continue"), ["validator"], ["quant", "researcher"]),
     ("lessons", Lessons(outcome="rejected"), ["researcher"], ["quant", "validator"]),
 ])
@@ -105,71 +102,11 @@ def test_the_owner_with_no_role_can_write_anything(store, monkeypatch):
     store.write("i1", "lessons", Lessons(outcome="x"))
 
 
-# --- the plan lock -------------------------------------------------------------
-
-
-def test_a_plan_is_unlocked_until_the_validator_approves_it(store):
-    store.write("i1", "plan", good_plan(), role="quant")
-    assert store.read("i1", "plan").locked_hash is None
-
-
-def test_a_writer_cannot_forge_an_approval(store):
-    forged = good_plan(locked_hash="abc", review={"approved": True, "reviewer": "me"})
-    store.write("i1", "plan", forged, role="quant")
-    plan = store.read("i1", "plan")
-    assert plan.locked_hash is None and plan.review.get("approved") is not True
-
-
-def test_only_the_validator_can_approve_a_plan(store):
-    store.write("i1", "plan", good_plan(), role="quant")
-    with pytest.raises(ArtifactPermission):
-        store.approve_plan("i1", reviewer="q", role="quant")
-    plan = store.approve_plan("i1", reviewer="validator-1", role="validator")
-    assert plan.locked_hash and plan.review == {
-        "approved": True, "objections": [], "reviewer": "validator-1"}
-
-
-def test_an_invalid_plan_cannot_be_approved(store):
-    store.write("i1", "plan", good_plan(budget={"max_clusters": 4, "max_extensions": 9}),
-                role="quant")
-    with pytest.raises(ValueError, match="extensions"):
-        store.approve_plan("i1", reviewer="v", role="validator")
-
-
-def test_editing_the_variants_of_a_locked_plan_raises(store):
-    store.write("i1", "plan", good_plan(), role="quant")
-    locked = store.approve_plan("i1", reviewer="v", role="validator")
-    edited = replace(locked, variants=locked.variants + [
-        {"id": "v3", "axis": "exit", "change": "x", "tests": "y", "decision_rule": "z"}])
-    with pytest.raises(PlanLocked):
-        store.write("i1", "plan", edited, role="quant")
-    assert len(store.read("i1", "plan").variants) == 3    # the baseline and two variants
-
-
-def test_rewriting_a_locked_plan_without_touching_variants_keeps_the_lock(store):
-    store.write("i1", "plan", good_plan(), role="quant")
-    locked = store.approve_plan("i1", reviewer="v", role="validator")
-    store.write("i1", "plan", replace(locked, budget={"max_clusters": 6, "max_extensions": 3}),
-                role="quant")
-    assert store.read("i1", "plan").locked_hash == locked.locked_hash
-
-
-def test_an_amendment_unlocks_the_plan_and_needs_review_again(store):
-    store.write("i1", "plan", good_plan(), role="quant")
-    locked = store.approve_plan("i1", reviewer="v", role="validator")
-    new = replace(locked, variants=locked.variants[:1])
-    amended = store.amend_plan("i1", new, role="quant")
-    assert amended.locked_hash is None and amended.review.get("approved") is not True
-    assert amended.amendments[-1]["replaced_hash"] == locked.locked_hash
-    store.approve_plan("i1", reviewer="v", role="validator")
-
-
 # --- the structural validators ------------------------------------------------
 
 
-def test_a_good_spec_and_a_good_plan_have_no_problems():
+def test_a_good_spec_has_no_problems():
     assert validate_spec(good_spec()) == []
-    assert validate_plan(good_plan()) == []
 
 
 def test_a_spec_must_carry_a_parseable_window_that_starts_before_it_ends():
@@ -235,28 +172,10 @@ def test_a_spec_needs_a_falsifier_a_claim_and_a_lookahead_statement():
 
 
 def test_the_axis_vocabulary_is_closed_and_a_parameter_nudge_is_not_an_axis():
-    assert set(PLAN_AXES) == {"entry", "exit", "regime_filter", "instrument", "timeframe",
-                              "horizon"}
-    nudge = good_plan(variants=[{"id": "v1", "axis": "parameter", "change": "fast 10 -> 12",
-                                 "tests": "t", "decision_rule": "r"}])
-    assert any("nudge" in p for p in validate_plan(nudge))
-    odd = good_plan(variants=[{"id": "v1", "axis": "vibes", "change": "c", "tests": "t",
-                               "decision_rule": "r"}])
-    assert any("vibes" in p for p in validate_plan(odd))
-
-
-def test_every_variant_needs_a_decision_rule_and_a_unique_id():
-    bad = good_plan(variants=[
-        {"id": "v1", "axis": "entry", "change": "c", "tests": "t", "decision_rule": ""},
-        {"id": "v1", "axis": "exit", "change": "c", "tests": "t", "decision_rule": "r"}])
-    problems = validate_plan(bad)
-    assert any("decision_rule" in p for p in problems) and any("duplicate" in p for p in problems)
-
-
-def test_a_plan_needs_a_variant_and_a_bounded_budget():
-    assert validate_plan(good_plan(variants=[]))
-    assert any("extensions" in p for p in
-               validate_plan(good_plan(budget={"max_clusters": 4, "max_extensions": 4})))
+    assert set(AXES) == {"entry", "exit", "regime_filter", "instrument", "timeframe", "horizon"}
+    for axis, needle in (("parameter", "nudge"), ("vibes", "vibes")):
+        spec = good_spec(axes=[{"axis": axis, "reason": "r"}])
+        assert any(needle in p for p in validate_spec(spec))
 
 
 # --- the transitions that depend on them --------------------------------------
@@ -320,87 +239,6 @@ def test_an_old_validation_file_with_a_tier_reads_as_evidence(store, tier, evide
 def test_a_new_validation_file_keeps_its_own_evidence(store):
     store.write("i1", "validation", Validation(evidence="sufficient"), role="validator")
     assert store.read("i1", "validation").evidence == "sufficient"
-
-
-# --- plan_review.json: the review history survives the rewrite ----------------------
-
-
-def _object(store, objections, **plan_kw):
-    """The Validator sends the plan back, as the CLI does: a plan carrying its objections."""
-    plan = store.read("i1", "plan")
-    store.write("i1", "plan", replace(plan, review={"approved": False, "objections": objections,
-                                                    "reviewer": "v1"}, **plan_kw),
-                role="validator")
-
-
-def test_objections_survive_the_quants_rewrite(store):
-    store.write("i1", "plan", good_plan(), role="quant")
-    _object(store, ["sample floor of 30 trades", "v1 has no lookback"])
-
-    store.write("i1", "plan", good_plan(), role="quant")      # the fix replaces the whole file
-
-    assert store.read("i1", "plan").review.get("objections") == []
-    log = store.read("i1", "plan_review").reviews
-    assert len(log) == 1 and log[0]["approved"] is False
-    assert log[0]["objections"] == ["sample floor of 30 trades", "v1 has no lookback"]
-    assert log[0]["reviewer"] == "v1" and log[0]["at"]
-
-
-def test_object_rewrite_object_approve_is_three_entries_with_the_hash_each_read(store):
-    store.write("i1", "plan", good_plan(), role="quant")
-    first = variants_hash(store.read("i1", "plan").variants)
-    _object(store, ["too thin"])
-    fixed = good_plan(variants=good_plan().variants[:2])
-    store.write("i1", "plan", fixed, role="quant")
-    second = variants_hash(fixed.variants)
-    _object(store, ["still no tolerance"])
-    store.write("i1", "plan", fixed, role="quant")
-    locked = store.approve_plan("i1", reviewer="v1", role="validator")
-
-    log = store.read("i1", "plan_review").reviews
-
-    assert [e["approved"] for e in log] == [False, False, True]
-    assert [e["plan_hash"] for e in log] == [first, second, locked.locked_hash]
-    assert log[2]["plan_hash"] == variants_hash(fixed.variants) and log[2]["objections"] == []
-
-
-def test_a_re_review_after_an_amendment_is_told_apart_by_its_amendment_count(store):
-    store.write("i1", "plan", good_plan(), role="quant")
-    locked = store.approve_plan("i1", reviewer="v1", role="validator")
-    store.amend_plan("i1", replace(locked, variants=locked.variants[:2]), role="quant")
-    store.approve_plan("i1", reviewer="v1", role="validator")
-
-    log = store.read("i1", "plan_review").reviews
-
-    assert [e["amendments"] for e in log] == [0, 1]
-    assert log[0]["plan_hash"] != log[1]["plan_hash"]
-
-
-def test_a_quant_write_that_claims_objections_is_not_logged(store):
-    store.write("i1", "plan", good_plan(review={"approved": False, "objections": ["forged"]}),
-                role="quant")
-    assert store.read("i1", "plan_review") is None
-
-
-@pytest.mark.parametrize("role", ["researcher", "quant", "validator"])
-def test_no_agent_can_write_the_review_log(store, role):
-    with pytest.raises(ArtifactPermission):
-        store.write("i1", "plan_review", PlanReview(reviews=[{"approved": True}]), role=role)
-
-
-def test_a_missing_review_log_reads_as_none_and_plan_rounds_as_zero(store):
-    assert store.read("i1", "plan_review") is None
-    assert plan_rounds(store, "i1") == 0
-
-
-def test_plan_rounds_counts_the_objections(store):
-    store.write("i1", "plan", good_plan(), role="quant")
-    _object(store, ["a"])
-    store.write("i1", "plan", good_plan(), role="quant")
-    _object(store, ["b"])
-    store.write("i1", "plan", good_plan(), role="quant")
-    store.approve_plan("i1", reviewer="v1", role="validator")
-    assert plan_rounds(store, "i1") == 2
 
 
 # --- explorable axes (spec schema 2) --------------------------------------------

@@ -379,26 +379,35 @@ def _driver(lab):
     return Driver(cfg, ScriptedRunner({}))
 
 
-def test_validate_measures_the_axes_itself_so_a_real_effect_is_recommended_for_unlock(
-        lab, capsys):
+def _measure(driver, idea, key, variant):
+    """What ``run_and_measure`` does after the run: the real analysis of the required axes, then
+    both computed halves."""
+    from hermes.research.reads import ReadsLog
+    from hermes.research.trials import TrialRegistry
+    from hermes.research.validation_fill import fill_loop
+
+    driver._cli_analyze(idea, key)
+    reads = ReadsLog(driver.cfg.ideas_dir)
+    return fill_loop(idea, iteration=0, variant=variant, run_key=key, book=driver.book,
+                     store=driver.store, ledger=driver.ledger,
+                     registry=TrialRegistry(driver.ledger, driver.book, reads), reads=reads)
+
+
+def test_measuring_a_variant_itself_so_a_real_effect_is_recommended_for_unlock(lab, capsys):
     idea, key = _idea_and_run(lab, capsys, "real")
-    driver = _driver(lab)
 
-    driver._fill(idea)
+    m, v = _measure(_driver(lab), idea, key, "real")
 
-    v = driver.store.read(idea, "validation")
     assert v.candidate_run == key and v.recommendation == "ready_for_unlock", (
         v.recommendation, v.recommendation_reason)
-    assert v.dsr is not None and v.null_p is not None and v.evidence == "sufficient"
+    assert m.dsr is not None and m.null_p is not None and m.evidence == "sufficient"
 
 
-def test_validate_does_not_recommend_unlock_for_a_random_signal(lab, capsys):
+def test_measuring_does_not_recommend_unlock_for_a_random_signal(lab, capsys):
     idea, key = _idea_and_run(lab, capsys, "random")
-    driver = _driver(lab)
 
-    driver._fill(idea)
+    m, v = _measure(_driver(lab), idea, key, "random")
 
-    v = driver.store.read(idea, "validation")
     assert v.recommendation != "ready_for_unlock", v.recommendation_reason
     assert "not measured" not in v.recommendation_reason     # it was measured, and failed
 

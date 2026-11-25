@@ -17,7 +17,6 @@ from hermes.research.code_review import (
     strategy_names,
 )
 from hermes.research.ideas import IdeaBook
-from tests.artifact_helpers import good_plan
 from tests.pipeline_helpers import Project
 
 
@@ -32,9 +31,9 @@ def lab(tmp_path):
     return book, ArtifactStore(book.ideas_dir), idea.id, tmp_path / "strategies"
 
 
-def _state(lab, plan=None):
+def _state(lab):
     book, store, iid, sdir = lab
-    return code_state(book.get(iid), plan, store, sdir)
+    return code_state(book.get(iid), store, sdir)
 
 
 def _review(lab, name="s1", *, approved=True, objections=(), role="validator"):
@@ -79,14 +78,18 @@ def test_only_the_validator_writes_a_review(lab):
         _review(lab, role="quant")
 
 
-def test_a_variant_may_name_its_own_strategy_file_and_it_is_reviewed_too(lab):
+def test_a_variant_the_loop_approved_is_a_file_the_idea_rests_on_and_is_reviewed_too(lab):
+    from hermes.research.artifacts import Proposal
+    from hermes.research.loop import record_proposal
+
     book, store, iid, sdir = lab
-    (sdir / "fam" / "s2.py").write_text("# the regime-filtered variant\n")
-    plan = good_plan()
-    plan.variants[1]["strategy"] = "s2"
-    assert strategy_names(book.get(iid), plan) == ["s1", "s2"]
+    (sdir / "fam" / "s1_v1.py").write_text("# the regime-filtered variant\n")
+    assert strategy_names(book.get(iid)) == ["s1"]
+    record_proposal(store, iid, Proposal(
+        iteration=1, recommendation="propose", axis="entry", change="c", variant_name="s1_v1",
+        reading="r", would_count_against="w"), reviewer="v")
     _review(lab)
-    assert _state(lab, plan).pending == ["s2"] and not _state(lab, plan).ready
+    assert _state(lab).pending == ["s1_v1"] and not _state(lab).ready
 
 
 # --- the CLI ------------------------------------------------------------------------

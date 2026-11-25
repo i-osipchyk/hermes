@@ -17,7 +17,6 @@ from typing import Any
 
 from .analysis import ALL_AXES
 from .artifacts import Measurements, Validation
-from .pipeline import ran_variants, variants_without_trades
 from .reads import audit_informed_by
 from .unlock import MAX_NULL_P, MIN_DSR, PASSING_TIERS
 
@@ -32,21 +31,6 @@ def _holdout_state(store: Any, idea_id: str) -> str:
     if rec.get("state") == "done":
         return "unlocked:passed" if rec.get("passed") else "unlocked:failed"
     return "unlocked:started"
-
-
-def _plan_check(idea_id: str, plan: Any, ledger: Any, registry: Any) -> dict:
-    planned = [v["id"] for v in plan.variants] if plan else []
-    ran = ran_variants(ledger, idea_id)
-    variant_of = {e.key: e.meta.variant for e in ledger.entries() if e.meta.idea == idea_id}
-    shared = []
-    for c in registry.clusters(idea_id):
-        vs = sorted({variant_of.get(k) for k in c.keys if variant_of.get(k)})
-        if len(vs) > 1:
-            shared.append(vs)
-    return {"planned_not_run": [v for v in planned if v not in ran],
-            "ran_without_trades": variants_without_trades(ledger, idea_id),
-            "run_not_planned": sorted(ran - set(planned)),
-            "variants_sharing_a_cluster": shared}
 
 
 def best_candidate(idea_id: str, *, ledger: Any, registry: Any) -> tuple[str, float | None]:
@@ -128,33 +112,6 @@ def _summary(ledger: Any, key: str) -> _Summary:
                     data("deflation").get("dsr"), data("null").get("p_value"), data("costs"))
 
 
-def fill_validation(idea_id: str, *, book: Any, store: Any, ledger: Any, registry: Any,
-                    reads: Any) -> Validation:
-    idea = book.get(idea_id)
-    plan = store.read(idea.id, "plan")
-    eff = registry.effective_trials(idea.id)
-    clusters = registry.clusters(idea.id)
-    audit = audit_informed_by(book, reads, idea.id)
-
-    best_key, best_sharpe = best_candidate(idea.id, ledger=ledger, registry=registry)
-    sm = _summary(ledger, best_key)
-    tier, dsr, null_p = sm.tier, sm.dsr, sm.null_p
-    holdout = _holdout_state(store, idea.id)
-
-    rec_, why = _recommend(clusters, best_sharpe, sm.axes, tier, dsr, null_p, audit,
-                           (plan.budget.get("max_clusters", 5) if plan else 5), idea.id,
-                           best_key, holdout)
-    return Validation(
-        recommendation=rec_, recommendation_reason=why, candidate_run=best_key,
-        evidence="sufficient" if tier in PASSING_TIERS else "insufficient",
-        evidence_reason=("" if tier in PASSING_TIERS else sm.quality.get("tier_reason")
-                         or "the validation axis was not measured"),
-        n_eff=float(eff.n_eff), dsr=dsr, null_p=null_p, holdout_state=holdout, axes=sm.pointers,
-        not_measured=sm.not_measured, costs_summary=costs_summary(sm.costs),
-        read_not_declared=list(audit["read_not_declared"]),
-        plan_check=_plan_check(idea.id, plan, ledger, registry))
-
-
 def fill_loop(idea_id: str, *, iteration: int, variant: str, run_key: str, book: Any,
               store: Any, ledger: Any, registry: Any, reads: Any) -> tuple[Measurements, Validation]:
     """The two computed halves of a variant loop pass.
@@ -162,7 +119,7 @@ def fill_loop(idea_id: str, *, iteration: int, variant: str, run_key: str, book:
     ``Measurements`` is what was measured of **this variant's run** (the Quant reads it).
     ``Validation`` carries only what the Quant must not aim at: the computed ``recommendation``
     and the ``candidate_run``, both over the best trial cluster of the whole idea. The cluster
-    budget is the loop's axis cap, so it is not a reason to reject here."""
+    budget is the loop's axis cap, which ``review_iteration`` enforces."""
     idea = book.get(idea_id)
     eff = registry.effective_trials(idea.id)
     clusters = registry.clusters(idea.id)
@@ -185,7 +142,7 @@ def fill_loop(idea_id: str, *, iteration: int, variant: str, run_key: str, book:
     best_key, best_sharpe = best_candidate(idea.id, ledger=ledger, registry=registry)
     cand = _summary(ledger, best_key)
     rec_, why = _recommend(clusters, best_sharpe, cand.axes, cand.tier, cand.dsr, cand.null_p,
-                           audit, None, idea.id, best_key, holdout)
+                           audit, idea.id, best_key, holdout)
     validation = Validation(recommendation=rec_, recommendation_reason=why,
                             candidate_run=best_key,
                             read_not_declared=list(audit["read_not_declared"]))
@@ -193,7 +150,7 @@ def fill_loop(idea_id: str, *, iteration: int, variant: str, run_key: str, book:
 
 
 def _recommend(clusters: list, best_sharpe: float | None, axes: dict, tier: str,
-               dsr: float | None, null_p: float | None, audit: dict, max_clusters: int | None,
+               dsr: float | None, null_p: float | None, audit: dict,
                idea_id: str, key: str, holdout: str) -> tuple[str, str]:
     if holdout != "locked":
         return "reject" if holdout == "unlocked:failed" else "continue", \
@@ -219,6 +176,4 @@ def _recommend(clusters: list, best_sharpe: float | None, axes: dict, tier: str,
     if best_sharpe <= 0:
         return "reject", f"no cluster has a positive Sharpe (best {best_sharpe:.2f}); " + \
             "; ".join(failed)
-    if max_clusters is not None and len(clusters) >= max_clusters:
-        return "reject", f"the cluster budget ({max_clusters}) is spent; " + "; ".join(failed)
     return "continue", "the gate fails: " + "; ".join(failed)

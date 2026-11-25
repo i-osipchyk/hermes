@@ -95,7 +95,7 @@ def build_forward_digest(idea_id: str, *, book: Any, store: Any, ledger: Any) ->
         else:
             rec = f"approve: {earned}; {portfolio['note']}, so it is a new bet by default"
 
-    evidence = [str(store.path(idea.id, n)) for n in ("validation", "lessons", "spec", "plan")
+    evidence = [str(store.path(idea.id, n)) for n in ("validation", "measurements", "lessons", "spec")
                 if store.path(idea.id, n).exists()]
     if hpath.exists():
         evidence.insert(1, str(hpath))

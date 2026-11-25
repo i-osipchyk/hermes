@@ -1,7 +1,7 @@
 """The inbox: how an agent hands an artifact to Hermes (docs/agent-changes-plan.md §10).
 
 An agent writes JSON with the ``Write`` tool into ``research/ideas/<id>/inbox/`` and never to
-the artifact's real path, so the store's lock, ownership and plan rules still apply when Hermes
+the artifact's real path, so the store's lock and ownership rules still apply when Hermes
 commits it. One table says which (role, step) may write which file; the path gate and the commit
 hook both read it. The hooks are guards against accidents, not a sandbox (ADR-0012)."""
 
@@ -24,13 +24,9 @@ class InboxSpec:
 _TABLE: dict[tuple[str, str], InboxSpec] = {
     ("researcher", "write_spec"): InboxSpec("spec.json", "spec"),
     ("researcher", "reflect"): InboxSpec("lessons.json", "lessons"),
-    ("quant", "write_plan"): InboxSpec("plan.json", "plan"),
-    ("quant", "amend_plan"): InboxSpec("plan.json", "plan"),
-    ("validator", "review_plan"): InboxSpec("plan_review.json", "plan_review"),
     ("validator", "review_spec"): InboxSpec("spec_review.json", "spec_review"),
     ("validator", "review_lessons"): InboxSpec("lessons_review.json", "lessons_review"),
     ("validator", "review_code"): InboxSpec("code_review.json", "code_review"),
-    ("validator", "validate"): InboxSpec("validation.json", "validation"),
     ("quant", "reflect_iteration"): InboxSpec("proposal.json", "proposal"),
     ("validator", "review_iteration"): InboxSpec("iteration_review.json", "iteration_review"),
 }
@@ -108,49 +104,6 @@ def _lessons(idea_id: str, data: dict, role: str, step: str, c: Context) -> list
     return problems or _write(c, idea_id, "lessons", art, role)
 
 
-def _plan(idea_id: str, data: dict, role: str, step: str, c: Context) -> list[str]:
-    from .artifacts import artifact_from_dict, validate_plan
-
-    art = artifact_from_dict("plan", data)
-    problems = validate_plan(art)
-    if problems:
-        return problems
-    if step == "amend_plan":
-        try:
-            c.store.amend_plan(idea_id, art, role=role)
-        except (ValueError, PermissionError) as e:
-            return [str(e)]
-        return []
-    return _write(c, idea_id, "plan", art, role)
-
-
-def _plan_review(idea_id: str, data: dict, role: str, step: str, c: Context) -> list[str]:
-    """``{approved, objections, reviewer}``: approve (lock the variants) or send the plan back."""
-    from dataclasses import replace
-
-    approved, objections = data.get("approved"), data.get("objections") or []
-    if not isinstance(approved, bool):
-        return ["approved must be true or false"]
-    if approved and objections:
-        return ["an approval carries no objections: approve, or object, not both"]
-    if not approved and not objections:
-        return ["a review that does not approve needs at least one objection"]
-    plan = c.store.read(idea_id, "plan")
-    if plan is None:
-        return ["there is no plan.json to review"]
-    reviewer = str(data.get("reviewer") or role)
-    try:
-        if approved:
-            c.store.approve_plan(idea_id, reviewer=reviewer, role=role)
-        else:
-            sent_back = replace(plan, review={"approved": False, "objections": list(objections),
-                                              "reviewer": reviewer})
-            c.store.write(idea_id, "plan", sent_back, role=role)
-    except (ValueError, PermissionError) as e:
-        return [str(e)]
-    return []
-
-
 def _spec_review(idea_id: str, data: dict, role: str, step: str, c: Context) -> list[str]:
     """``{approved, objections, reviewer}``: the spec as it is right now."""
     from .spec_review import record_spec_review
@@ -207,13 +160,6 @@ def _code_review(idea_id: str, data: dict, role: str, step: str, c: Context) -> 
     except (ValueError, PermissionError) as e:
         return [str(e)]
     return []
-
-
-def _validation(idea_id: str, data: dict, role: str, step: str, c: Context) -> list[str]:
-    from .artifacts import artifact_from_dict, validate_validation
-
-    art = artifact_from_dict("validation", data)
-    return validate_validation(art) or _write(c, idea_id, "validation", art, role)
 
 
 def _proposal(idea_id: str, data: dict, role: str, step: str, c: Context) -> list[str]:
@@ -294,10 +240,8 @@ def _write(c: Context, idea_id: str, name: str, art: Any, role: str) -> list[str
     return []
 
 
-_HANDLERS = {"spec": _spec, "plan": _plan, "plan_review": _plan_review,
-             "spec_review": _spec_review, "lessons_review": _lessons_review,
-             "code_review": _code_review, "lessons": _lessons,
-             "validation": _validation, "proposal": _proposal,
+_HANDLERS = {"spec": _spec, "spec_review": _spec_review, "lessons_review": _lessons_review,
+             "code_review": _code_review, "lessons": _lessons, "proposal": _proposal,
              "iteration_review": _iteration_review}
 
 

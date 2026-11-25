@@ -5,10 +5,9 @@ The agent reads one, fills it in, and writes the result with the ``Write`` tool 
 loaders, so a copied example never breaks on a stray field, but the values here are placeholders:
 replace every one.
 
-Rules the examples cannot say (the role prompts do): exactly one plan variant is the
-``baseline``; every other variant changes one structural axis; a ``reject`` verdict needs
-``failure`` with a ``kind`` from ``ideas.FAILURE_KINDS``; a review either approves with no
-objections or objects with at least one.
+Rules the examples cannot say (the role prompts do): a proposal changes one open axis of the spec
+(each at most twice); a review either approves with no objections or objects with at least one; a
+``reject`` ruling needs ``failure`` with a ``kind`` from ``ideas.FAILURE_KINDS``.
 """
 
 from __future__ import annotations
@@ -69,52 +68,6 @@ _JSON: dict[str, str] = {
   ]
 }
 ''',
-    "plan": '''\
-{
-  "variants": [
-    {
-      "id": "v0",
-      "axis": "baseline",
-      "change": "none: the rule as specified",
-      "tests": "whether the rule works at all, and what every other variant is compared with",
-      "decision_rule": "reference: a variant must beat this out of sample to be worth keeping"
-    },
-    {
-      "id": "v1",
-      "axis": "entry",
-      "change": "what differs from the baseline",
-      "tests": "what this variant tests",
-      "decision_rule": "the result that would change the decision, stated before it runs"
-    },
-    {
-      "id": "v2",
-      "axis": "regime_filter",
-      "change": "only on days when ...",
-      "tests": "volatility dependence",
-      "decision_rule": "keep if net Sharpe improves in-sample"
-    }
-  ],
-  "budget": {
-    "max_clusters": 5,
-    "max_extensions": 3
-  }
-}
-''',
-    "validation": '''\
-{
-  "verdict": "continue",
-  "rationale": "your reading of the evidence, in a few sentences",
-  "override_reason": "",
-  "objections": [
-    "what the Quant should change, specifically"
-  ],
-  "failure": {
-    "kind": "no_edge",
-    "assumption": "the break continues",
-    "detail": ""
-  }
-}
-''',
     "iteration_review": '''\
 {
   "verdict": "continue",
@@ -153,15 +106,6 @@ _JSON: dict[str, str] = {
       "informed_by": []
     }
   ]
-}
-''',
-    "plan_review": '''\
-{
-  "approved": false,
-  "objections": [
-    "what the Quant should change, specifically (empty when approving)"
-  ],
-  "reviewer": "validator"
 }
 ''',
     "proposal": '''\

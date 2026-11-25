@@ -21,6 +21,17 @@ verifies what each role wrote.
 .venv/bin/hermes pipeline answer <approval> approve|deny --note "why"   # owner only
 ```
 
+## The variant loop
+
+An idea in testing runs a loop (ADR-0020), not a plan: `write_variant` (v0 is the rule as the spec
+writes it) → look-ahead check → code review → `run_and_measure` (the driver; writes
+`measurements.json`) → `reflect_iteration` (the Quant proposes one change on one open axis from
+the numbers, or says stop) → `review_iteration` (the Validator: `reject`, `ready_for_unlock`, or
+`continue`, which approves the proposal). Each axis is used at most twice. A computed `reject`, or
+no axis left, skips the Quant. A variant that crashes or never trades is a `run_error` in
+`reviews.jsonl` and goes back to the Quant (`fix_variant`). `hermes pipeline context <id>` shows
+`loop`, `measurements` and `variant_diff`.
+
 ## What you see while it runs
 
 `run` narrates on stderr (stdout stays one JSON document with `--json`; `--quiet` silences it): a

@@ -12,8 +12,7 @@ from hermes.research.ideas import IdeaBook
 from hermes.research.ledger import RunLedger
 from hermes.research.reads import ReadsLog
 from hermes.research.trials import TrialRegistry
-from hermes.research.validation_fill import best_candidate, fill_validation, unmeasured_required
-from tests.artifact_helpers import good_plan
+from hermes.research.validation_fill import best_candidate, fill_loop, unmeasured_required
 from tests.pipeline_helpers import save_run
 
 
@@ -32,7 +31,6 @@ class Env:
         self.reads = ReadsLog(tmp_path / "ideas")
         self.registry = TrialRegistry(self.ledger, self.book, self.reads)
         self.idea = self.book.add("x", source="discretionary").id
-        self.store.write(self.idea, "plan", good_plan(), role="quant")
 
     def run(self, key, variant, seed):
         save_run(self.ledger, key, self.idea, variant, seed)
@@ -57,9 +55,15 @@ class Env:
         d = self.ledger.path / key
         (d / "analysis.json").write_text(json.dumps({"run_key": key, "axes": axes}))
 
-    def fill(self):
-        return fill_validation(self.idea, book=self.book, store=self.store, ledger=self.ledger,
-                               registry=self.registry, reads=self.reads)
+    def fill(self, key="k1"):
+        """Both computed halves of a loop pass, as one record: ``fill_loop`` of the run ``key``."""
+        from dataclasses import asdict
+        from types import SimpleNamespace
+
+        m, v = fill_loop(self.idea, iteration=0, variant="s", run_key=key, book=self.book,
+                         store=self.store, ledger=self.ledger, registry=self.registry,
+                         reads=self.reads)
+        return SimpleNamespace(**{**asdict(v), **asdict(m)})
 
 
 @pytest.fixture
@@ -119,15 +123,6 @@ def test_a_failed_gate_with_budget_left_is_continue(env):
         assert part in v.recommendation_reason
 
 
-def test_a_failed_gate_with_the_cluster_budget_spent_is_reject(env):
-    env.store.write(env.idea, "plan", good_plan(budget={"max_clusters": 2, "max_extensions": 3}),
-                    role="quant")
-    env.run("k1", "v1", 1)
-    env.run("k2", "v2", 2)
-    env.analysis("k1", dsr=0.3)
-    assert env.fill().recommendation == "reject"
-
-
 def test_no_positive_cluster_is_reject(env):
     env.run("k1", "v1", 1)
     rec = env.ledger.load("k1")
@@ -146,29 +141,30 @@ def test_an_undeclared_read_blocks_ready_for_unlock(env):
     assert v.read_not_declared == [other] and v.recommendation == "continue"
 
 
-def test_variants_that_collapsed_into_one_cluster_are_flagged(env):
+def test_a_variant_that_collapsed_into_a_cluster_with_another_says_so(env):
     env.run("k0", "v0", 77)
     env.run("k1", "v1", 1)
     rec = env.ledger.load("k1")
     env.ledger.save("k2", rec.result, rec.meta.__class__(**{**rec.meta.__dict__, "variant": "v2"}))
     env.analysis("k1")
-    check = env.fill().plan_check
-    assert check["variants_sharing_a_cluster"] == [["v1", "v2"]]
-    assert check["planned_not_run"] == [] and check["run_not_planned"] == []
+    assert env.fill("k1").shares_cluster_with == ["v2"]
+    assert env.fill("k0").shares_cluster_with == []
 
 
-def test_the_plan_check_names_planned_not_run_and_run_not_planned(env):
-    env.run("k0", "v0", 77)
+def test_the_quants_half_carries_no_verdict_shaped_field(env):
+    from hermes.research.artifacts import Measurements, Validation
     env.run("k1", "v1", 1)
-    env.run("k9", "vX", 9)
-    assert env.fill().plan_check["planned_not_run"] == ["v2"]
-    assert env.fill().plan_check["run_not_planned"] == ["vX"]
+    env.analysis("k1")
+    hidden = {"recommendation", "recommendation_reason", "candidate_run"}
+    assert not hidden & set(Measurements.__dataclass_fields__)
+    assert hidden <= set(Validation.__dataclass_fields__)
 
 
 def test_a_holdout_already_looked_at_is_recorded(env):
     env.run("k1", "v1", 1)
     env.analysis("k1")
     p = env.store.root / env.idea / "holdout.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps({"state": "done", "passed": False}))
     v = env.fill()
     assert v.holdout_state == "unlocked:failed" and v.recommendation == "reject"

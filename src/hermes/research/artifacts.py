@@ -1,27 +1,26 @@
 """Per-idea artifacts — what an iteration needs to know about an idea lives in files.
 
-``research/ideas/<id>/`` holds ``spec.json``, ``plan.json``, ``validation.json`` and
-``lessons.json`` (``trials.json`` and ``holdout.json`` are written by the CLI, ``reads.jsonl``
-by the reads log). They are committed like ``ideas.json``: work product, not cache.
+``research/ideas/<id>/`` holds ``spec.json``, ``proposal.json``, ``measurements.json``,
+``validation.json`` and ``lessons.json`` (``trials.json`` and ``holdout.json`` are written by the
+CLI, ``reads.jsonl`` by the reads log, ``reviews.jsonl`` by ``reviews.ReviewLog``). They are
+committed like ``ideas.json``: work product, not cache.
 
-Three rules make them more than a notebook:
+Two rules make them more than a notebook:
 
 * **Role permissions.** ``validation.json`` is the Validator's alone, so the agent that wants
-  the verdict cannot write it. The role is ``HERMES_ROLE``. Honest limit (as ADR-0012): it is
-  an env var, so a determined agent with a shell can bypass it; the driver launches each role
-  with its own value and ``history`` makes a bypass visible, not impossible.
-* **The plan lock.** Once the Validator approves ``plan.json``, its variants are frozen by hash;
-  adding a variant is an *amendment* that needs review again. No variant runs unplanned.
-* **Structural validators.** ``validate_spec`` / ``validate_plan`` check shape only — every
+  the verdict cannot write it; ``measurements.json`` is the driver's, ``proposal.json`` the
+  Quant's. The role is ``HERMES_ROLE``. Honest limit (as ADR-0012): it is an env var, so a
+  determined agent with a shell can bypass it; the driver launches each role with its own value
+  and ``history`` makes a bypass visible, not impossible.
+* **Structural validators.** ``validate_spec`` / ``validate_proposal`` check shape only — every
   number named, a falsifier present, no parameter nudge passed off as an axis. Whether the
-  plan is *good* is the Validator's judgement.
+  idea or the proposal is *good* is the Validator's judgement.
 
 Every file is strict JSON (``jsonsafe``) and written atomically (temp file, then rename).
 """
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -37,16 +36,14 @@ from .jsonsafe import decode_nonfinite, encode_nonfinite
 DEFAULT_IDEAS_DIR = Path("research/ideas")
 SCHEMA_VERSION = 1
 
-# What a plan variant may change. A parameter nudge (fast 10 → 12) is deliberately not here:
-# it is the search the plan exists to prevent.
-PLAN_AXES = ("entry", "exit", "regime_filter", "instrument", "timeframe", "horizon")
-BASELINE_AXIS = "baseline"       # the rule as specified, nothing changed: what the rest are read against
+# What a variant may change. A parameter nudge (fast 10 → 12) is deliberately not here:
+# it is the search the loop exists to prevent.
+AXES = ("entry", "exit", "regime_filter", "instrument", "timeframe", "horizon")
 _NUDGE_AXES = ("param", "params", "parameter", "parameters", "threshold", "nudge", "tuning")
 # Specs from schema 2 declare which axes later variants may change. The instrument is never one
 # of them: another instrument is another idea, and the owner approves that.
 SPEC_SCHEMA_VERSION = 2
-OPEN_AXES = tuple(a for a in PLAN_AXES if a != "instrument")
-MAX_EXTENSIONS = 3
+OPEN_AXES = tuple(a for a in AXES if a != "instrument")
 MAX_PARAMETERS = 3
 MAX_AXIS_USES = 2        # a spec axis may be used by at most this many approved variants
 
@@ -59,10 +56,6 @@ _NO_ROLE = (None, "", "owner")           # the human: not restricted
 
 class ArtifactPermission(PermissionError):
     """A role wrote an artifact it does not own."""
-
-
-class PlanLocked(ValueError):
-    """The variants of a reviewed plan changed without an amendment."""
 
 
 class VerdictLoosened(ValueError):
@@ -140,19 +133,6 @@ class Measurements:
 
 
 @dataclass
-class Plan:
-    """``plan.json`` — the pre-registered test plan."""
-
-    variants: list[dict] = field(default_factory=list)   # {id, axis, change, tests, decision_rule}
-    budget: dict = field(default_factory=lambda: {"max_clusters": 5,
-                                                  "max_extensions": MAX_EXTENSIONS})
-    review: dict = field(default_factory=dict)           # {approved, objections, reviewer}
-    locked_hash: str | None = None
-    amendments: list[dict] = field(default_factory=list)  # {at, replaced_hash, by}
-    schema_version: int = SCHEMA_VERSION
-
-
-@dataclass
 class Validation:
     """``validation.json`` — the Validator's verdict. Nobody else writes it."""
 
@@ -175,7 +155,6 @@ class Validation:
     costs_summary: dict = field(default_factory=dict)    # gross/net/2x-cost return, computed
     objections: list[str] = field(default_factory=list)
     read_not_declared: list[str] = field(default_factory=list)   # ideas read but not declared
-    plan_check: dict = field(default_factory=dict)       # planned_not_run, run_not_planned, shared
     schema_version: int = SCHEMA_VERSION
 
 
@@ -195,27 +174,6 @@ class Lessons:
 
 
 @dataclass
-class CodeReview:
-    """``code_review.json`` — the Validator's reading of each strategy file against the spec.
-    Append-only: ``{strategy, hash, approved, objections, reviewer, at}``. An approval is of one
-    file's bytes (``hash``), so an edit afterwards is unreviewed again."""
-
-    reviews: list[dict] = field(default_factory=list)
-    schema_version: int = SCHEMA_VERSION
-
-
-@dataclass
-class PlanReview:
-    """``plan_review.json`` — every review of the plan, append-only, kept by the store.
-    ``{plan_hash, approved, objections, reviewer, at, amendments}``: ``plan_hash`` is the
-    variants the Validator read, ``amendments`` how many amendments the plan had by then. The
-    plan itself only carries the latest review (a rewrite resets it); this is the history."""
-
-    reviews: list[dict] = field(default_factory=list)
-    schema_version: int = SCHEMA_VERSION
-
-
-@dataclass
 class LessonsReview:
     """``lessons_review.json`` — the Validator's reading of ``lessons.json`` against the numbers,
     append-only: ``{lessons_hash, approved, objections, children, reviewer, at}``. ``children`` is
@@ -225,20 +183,16 @@ class LessonsReview:
     schema_version: int = SCHEMA_VERSION
 
 
-_TYPES: dict[str, type] = {"spec": Spec, "plan": Plan, "validation": Validation,
-                           "proposal": Proposal, "measurements": Measurements,
-                           "lessons": Lessons, "code_review": CodeReview,
-                           "plan_review": PlanReview,
+_TYPES: dict[str, type] = {"spec": Spec, "validation": Validation, "proposal": Proposal,
+                           "measurements": Measurements, "lessons": Lessons,
                            "lessons_review": LessonsReview}
 _WRITERS: dict[str, tuple[str, ...]] = {
     "spec": ("researcher", "quant"),
-    "plan": ("quant", "validator"),
     "validation": ("validator",),
     "proposal": ("quant",),
     "measurements": ("driver",),
     "lessons": ("researcher",),
     "code_review": ("validator",),
-    "plan_review": (),       # appended by the store itself; no agent edits the history
     "lessons_review": ("validator",),
 }
 
@@ -255,16 +209,6 @@ def _load_as(cls: type, d: dict) -> Any:
 def artifact_from_dict(name: str, d: dict) -> Any:
     """A typed artifact from parsed JSON (unknown keys ignored, missing ones defaulted)."""
     return _load_as(ArtifactStore._cls(name), d)
-
-
-def variants_hash(variants: list[dict]) -> str:
-    return hashlib.sha256(json.dumps(variants, sort_keys=True).encode()).hexdigest()[:16]
-
-
-def plan_rounds(store: ArtifactStore, idea_id: str) -> int:
-    """How many times the Validator has sent this idea's plan back."""
-    log = store.read(idea_id, "plan_review")
-    return sum(1 for r in (log.reviews if log else []) if not r.get("approved"))
 
 
 def _role(role: str | None) -> str | None:
@@ -295,8 +239,6 @@ class ArtifactStore:
     def write(self, idea_id: str, name: str, artifact: Any, *, role: str | None = None) -> Any:
         self._cls(name)
         self._allow(name, role)
-        if name == "plan":
-            artifact = self._guard_plan(idea_id, artifact, _role(role))
         if name == "validation":
             artifact = self._guard_validation(idea_id, artifact)
         if name == "lessons":
@@ -362,7 +304,7 @@ class ArtifactStore:
             return new
         keep = ("recommendation", "recommendation_reason", "candidate_run", "evidence",
                 "evidence_reason", "n_eff", "dsr", "null_p", "holdout_state", "axes", "not_measured",
-                "read_not_declared", "plan_check")
+                "read_not_declared")
         for k in keep:
             setattr(new, k, getattr(old, k))
         if new.verdict and VERDICT_ORDER[new.verdict] > VERDICT_ORDER[old.recommendation]:
@@ -375,68 +317,6 @@ class ArtifactStore:
                 f"{idea_id}: a verdict different from the recommendation {old.recommendation!r} "
                 "needs an override_reason")
         return new
-
-    # --- the plan: review, lock, amendment -----------------------------------------
-
-    def approve_plan(self, idea_id: str, *, reviewer: str, role: str | None = None) -> Plan:
-        """The Validator's approval: freeze the variants by hash. Refuses a structurally
-        invalid plan."""
-        if _role(role) not in (None, "validator"):
-            raise ArtifactPermission(f"role {_role(role)!r} cannot approve a plan; "
-                                     "only the validator can")
-        plan = self.read(idea_id, "plan")
-        if plan is None:
-            raise ValueError(f"{idea_id}: no plan.json to approve")
-        problems = validate_plan(plan)
-        if problems:
-            raise ValueError(f"{idea_id}: the plan is not valid: " + "; ".join(problems))
-        plan.review = {"approved": True, "objections": [], "reviewer": reviewer}
-        plan.locked_hash = variants_hash(plan.variants)
-        self._log_plan_review(idea_id, plan, approved=True, objections=[], reviewer=reviewer)
-        self._dump(idea_id, "plan", plan)
-        return plan
-
-    def amend_plan(self, idea_id: str, new: Plan, *, role: str | None = None) -> Plan:
-        """Replace the variants of a (possibly locked) plan. The approval is withdrawn."""
-        self._allow("plan", role)
-        self.unseal(idea_id, "plan")
-        old = self.read(idea_id, "plan")
-        new.amendments = list(old.amendments if old else []) + [{
-            "at": datetime.now(UTC).isoformat(),
-            "replaced_hash": old.locked_hash if old else None,
-            "by": _role(role) or "owner"}]
-        new.locked_hash = None
-        new.review = {"approved": False, "objections": [], "reviewer": ""}
-        self._dump(idea_id, "plan", new)
-        self.archive(idea_id, "validation")        # the verdict was about the old plan
-        return new
-
-    def _guard_plan(self, idea_id: str, plan: Plan, role: str | None) -> Plan:
-        old = self.read(idea_id, "plan")
-        if old is not None and old.locked_hash:
-            if variants_hash(plan.variants) != old.locked_hash:
-                raise PlanLocked(
-                    f"{idea_id}: the plan is reviewed and locked; changing its variants is "
-                    "an amendment (amend_plan) and needs review again")
-            plan.locked_hash, plan.review, plan.amendments = old.locked_hash, old.review, old.amendments
-            return plan
-        plan.locked_hash = None                          # a writer cannot grant itself the lock
-        objections = plan.review.get("objections", []) if role == "validator" else []
-        if objections:
-            self._log_plan_review(idea_id, plan, approved=False, objections=list(objections),
-                                  reviewer=plan.review.get("reviewer", ""))
-        plan.review = {"approved": False, "objections": objections,
-                       "reviewer": plan.review.get("reviewer", "") if role == "validator" else ""}
-        return plan
-
-    def _log_plan_review(self, idea_id: str, plan: Plan, *, approved: bool,
-                         objections: list[str], reviewer: str) -> None:
-        log = self.read(idea_id, "plan_review") or PlanReview()
-        log.reviews.append({
-            "plan_hash": variants_hash(plan.variants), "approved": approved,
-            "objections": objections, "reviewer": reviewer,
-            "at": datetime.now(UTC).isoformat(), "amendments": len(plan.amendments)})
-        self._dump(idea_id, "plan_review", log)
 
     # --- internals -----------------------------------------------------------------
 
@@ -549,10 +429,10 @@ def _axis_problems(spec: Spec) -> list[str]:
     opened = {str(a.get("axis", "")): a for a in spec.axes}
     fixed = {str(a.get("axis", "")): a for a in spec.fixed}
     for name in [*opened, *fixed]:
-        if name not in PLAN_AXES:
+        if name not in AXES:
             kind = "a parameter nudge, not an axis" if name in _NUDGE_AXES else "not an axis"
-            out.append(f"axis {name!r} is {kind} — the axes are {', '.join(PLAN_AXES)}")
-    for name in PLAN_AXES:
+            out.append(f"axis {name!r} is {kind} — the axes are {', '.join(AXES)}")
+    for name in AXES:
         if name in opened and name in fixed:
             out.append(f"axis {name} is in both axes and fixed: pick one")
         elif name not in opened and name not in fixed:
@@ -562,10 +442,10 @@ def _axis_problems(spec: Spec) -> list[str]:
         out.append("instrument must be fixed: another instrument is another idea, which the "
                    "owner approves")
     for name, a in opened.items():
-        if name in PLAN_AXES and not str(a.get("reason", "")).strip():
+        if name in AXES and not str(a.get("reason", "")).strip():
             out.append(f"axes[{name}]: the reason is missing")
     for name, a in fixed.items():
-        if name in PLAN_AXES and not str(a.get("why", "")).strip():
+        if name in AXES and not str(a.get("why", "")).strip():
             out.append(f"fixed[{name}]: the why is missing (cite the idea)")
     if "timeframe" in opened:
         options = [str(o) for o in opened["timeframe"].get("options") or []]
@@ -596,8 +476,8 @@ def validate_proposal(p: Proposal, spec: Spec, axes_used: dict[str, int], *,
     elif p.axis == "instrument":
         out.append("instrument is never an axis: another instrument is another idea, which the "
                    "owner approves")
-    elif p.axis not in PLAN_AXES:
-        out.append(f"axis {p.axis!r} is not one of {', '.join(PLAN_AXES)}")
+    elif p.axis not in AXES:
+        out.append(f"axis {p.axis!r} is not one of {', '.join(AXES)}")
     elif p.axis not in opened:
         out.append(f"axis {p.axis} is not open in the spec (open: "
                    f"{', '.join(sorted(opened)) or 'none'}); the spec fixed it")
@@ -611,50 +491,6 @@ def validate_proposal(p: Proposal, spec: Spec, axes_used: dict[str, int], *,
         out.append(f"variant_name {p.variant_name!r} must end in _v{p.iteration}")
     if p.variant_name in used_names:
         out.append(f"variant_name {p.variant_name!r} is already taken")
-    return out
-
-
-def validate_plan(plan: Plan) -> list[str]:
-    """Problems with a plan's *shape* (empty = valid)."""
-    out = []
-    if not plan.variants:
-        out.append("the plan has no variants")
-    seen: set[str] = set()
-    for v in plan.variants:
-        vid = v.get("id", "")
-        if not vid:
-            out.append("a variant has no id")
-        elif vid in seen:
-            out.append(f"duplicate variant id {vid!r}")
-        seen.add(vid)
-        axis = v.get("axis", "")
-        if axis == BASELINE_AXIS:
-            if not str(v.get("decision_rule", "")).strip():
-                out.append(f"variant {vid}: decision_rule is missing")
-            continue
-        if axis in _NUDGE_AXES:
-            out.append(f"variant {vid}: {axis!r} is a parameter nudge, not an axis — "
-                       f"vary one of: {', '.join(PLAN_AXES)}")
-        elif axis not in PLAN_AXES:
-            out.append(f"variant {vid}: axis {axis!r} is not one of {', '.join(PLAN_AXES)}")
-        if not str(v.get("decision_rule", "")).strip():
-            out.append(f"variant {vid}: decision_rule is missing")
-    baselines = [v for v in plan.variants if v.get("axis") == BASELINE_AXIS]
-    if plan.variants and len(baselines) != 1:
-        out.append("a plan needs exactly one baseline variant "
-                   f"(axis = \"{BASELINE_AXIS}\": the rule as specified, nothing changed), "
-                   f"found {len(baselines)}: every other variant is read against it, and it is "
-                   "run as a planned variant rather than outside the plan")
-    axes = [v.get("axis") for v in plan.variants if v.get("axis") != BASELINE_AXIS]
-    if len(axes) >= 2:
-        top = max(set(axes), key=axes.count)
-        if axes.count(top) * 2 > len(axes):
-            out.append(f"{axes.count(top)} of {len(axes)} variants vary the same axis ({top!r}): "
-                       "a plan that explores one axis is a parameter search in disguise — spread "
-                       "the variants across axes")
-    if plan.budget.get("max_extensions", 0) > MAX_EXTENSIONS:
-        out.append(f"budget: max_extensions {plan.budget['max_extensions']} exceeds "
-                   f"{MAX_EXTENSIONS}")
     return out
 
 

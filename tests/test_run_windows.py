@@ -1,66 +1,18 @@
-"""Two things the first complete run showed.
+"""A run window the first complete run showed to be wrong.
 
-1. A plan has no baseline: the Quant ran the unchanged rule anyway and it showed up as "trials
-   outside the plan", with nothing tying it to a decision rule. A plan now names exactly one
-   `baseline` variant (the rule as specified, nothing changed): every other variant is read
-   against it, and it is a pre-registered run like the rest.
-2. `hermes run --end 2024-05-30` with no `--start` took the strategy's default start (2026-01-01),
-   a window that ends before it begins; it ran, traded nothing, and counted as its own trial
-   cluster, so N_eff went from 3 to 4 and the deflation was off. A run whose start is not before
-   its end is refused, and a run with no trades is not a trial (nothing to select)."""
+`hermes run --end 2024-05-30` with no `--start` took the strategy's default start (2026-01-01),
+a window that ends before it begins; it ran, traded nothing, and counted as its own trial
+cluster, so N_eff went from 3 to 4 and the deflation was off. A run whose start is not before
+its end is refused, and a run with no trades is not a trial (nothing to select)."""
 
 import json
 
 import pytest
 
 from hermes.cli import EXIT_ERR, main
-from hermes.research.artifacts import Plan, validate_plan
 from hermes.research.reads import ReadsLog
 from hermes.research.trials import TrialRegistry
-from tests.artifact_helpers import good_plan
 from tests.pipeline_helpers import Project, save_run
-
-
-def _variant(vid, axis, **kw):
-    return {"id": vid, "axis": axis, "change": "c", "tests": "t", "decision_rule": "r", **kw}
-
-
-# --- the baseline ------------------------------------------------------------------------
-
-
-def test_a_plan_without_a_baseline_is_refused_with_what_to_add():
-    plan = Plan(variants=[_variant("v1", "entry"), _variant("v2", "exit")])
-    problems = validate_plan(plan)
-    assert any("baseline" in p for p in problems), problems
-
-
-def test_exactly_one_baseline_is_enough_and_two_are_refused():
-    ok = Plan(variants=[_variant("v0", "baseline"), _variant("v1", "entry")])
-    assert validate_plan(ok) == []
-    two = Plan(variants=[_variant("v0", "baseline"), _variant("v1", "baseline")])
-    assert any("exactly one baseline" in p for p in validate_plan(two))
-
-
-def test_the_baseline_does_not_count_toward_axis_diversity_or_as_a_nudge():
-    """Baseline + two variants on one axis is still a parameter search in disguise."""
-    plan = Plan(variants=[_variant("v0", "baseline"), _variant("v1", "entry"),
-                          _variant("v2", "entry")])
-    assert any("same axis" in p for p in validate_plan(plan))
-    spread = Plan(variants=[_variant("v0", "baseline"), _variant("v1", "entry"),
-                            _variant("v2", "exit")])
-    assert validate_plan(spread) == []
-
-
-def test_the_helper_plan_and_the_template_include_a_baseline():
-    import json
-
-    from hermes.research.artifact_templates import TEMPLATES
-    from hermes.research.artifacts import artifact_from_dict
-
-    assert validate_plan(good_plan()) == []
-    assert any(v["axis"] == "baseline" for v in good_plan().variants)
-    assert validate_plan(artifact_from_dict("plan", json.loads(TEMPLATES["plan"]))) == []
-
 
 # --- run windows -------------------------------------------------------------------------
 

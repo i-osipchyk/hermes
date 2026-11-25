@@ -1,8 +1,8 @@
-"""Fixtures for tests that walk an idea through the pipeline: a valid spec, a reviewed plan."""
+"""Fixtures for tests that walk an idea through the pipeline: a valid spec."""
 
 from __future__ import annotations
 
-from hermes.research.artifacts import ArtifactStore, Plan, Spec
+from hermes.research.artifacts import ArtifactStore, Spec
 
 
 def good_spec(**kw) -> Spec:
@@ -31,26 +31,6 @@ def good_spec(**kw) -> Spec:
     return Spec(**base)
 
 
-def good_plan(**kw) -> Plan:
-    base = dict(
-        variants=[
-            {"id": "v0", "axis": "baseline", "change": "none: the rule as specified",
-             "tests": "whether the rule works at all",
-             "decision_rule": "reference for the other variants"},
-            {"id": "v1", "axis": "entry", "change": "break of the Tokyo range",
-             "tests": "same mechanism, different range", "decision_rule": "keep if net Sharpe > 0"},
-            {"id": "v2", "axis": "regime_filter", "change": "only when ATR is above median",
-             "tests": "vol dependence", "decision_rule": "keep if Sharpe improves in-sample"},
-        ],
-        budget={"max_clusters": 4, "max_extensions": 3},
-    )
-    base.update(kw)
-    return Plan(**base)
-
-
 def ready_for_testing(ideas_dir, idea_id: str) -> None:
-    """Write the artifacts that `quantified` and `testing` require."""
-    store = ArtifactStore(ideas_dir)
-    store.write(idea_id, "spec", good_spec(), role="researcher")
-    store.write(idea_id, "plan", good_plan(), role="quant")
-    store.approve_plan(idea_id, reviewer="test", role="validator")
+    """Write the artifact that `quantified` and `testing` require: a valid spec."""
+    ArtifactStore(ideas_dir).write(idea_id, "spec", good_spec(), role="researcher")

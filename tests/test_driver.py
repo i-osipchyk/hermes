@@ -30,7 +30,6 @@ def test_a_raw_idea_is_driven_to_validated_with_every_artifact_valid(proj):
     assert proj.book.get(idea).resume_status == "validated"
     for name in ("spec", "measurements", "validation", "lessons"):
         assert proj.store.read(idea, name) is not None, name
-    assert proj.store.read(idea, "plan") is None                  # there is no plan stage
     assert proj.unlocked == [f"{idea}-v0"]
     assert proj.history(idea) == [("raw", "quantified", "driver"), ("quantified", "coded", "driver"),
                                   ("coded", "testing", "driver"), ("testing", "validated", "driver"),

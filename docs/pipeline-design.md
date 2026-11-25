@@ -45,9 +45,10 @@ the reset.
   status — see [phase-3-memory-and-state-plan.md](phase-3-memory-and-state-plan.md)). Old records
   stay valid and are backfilled lazily when next touched.
 - Per-idea artifacts live in `research/ideas/<id>/` and are committed like `ideas.json`:
-  `spec.json` (from schema 2 it also declares the explorable axes), `plan.json` (the pre-registered
-  test plan), `reviews.jsonl` (the Validator's append-only readings; the spec review so far),
-  `trials.json`, `validation.json`, `lessons.json`, `holdout.json`, `reads.jsonl`, `violations.jsonl` (holdout read attempts, ADR-0019), and the driver's `data_report.json`
+  `spec.json` (from schema 2 it also declares the explorable axes), `proposal.json` (the Quant's
+  recommendation for the next variant), `measurements.json` (the driver's numbers for the last
+  variant), `reviews.jsonl` (every append-only reading: spec, look-ahead, code, run errors, approved
+  proposals), `trials.json`, `validation.json` (the ruling and the computed recommendation), `lessons.json`, `holdout.json`, `reads.jsonl`, `violations.jsonl` (holdout read attempts, ADR-0019), and the driver's `data_report.json`
   (before `quantified`, after the spec review: preflight the spec's `sources`, fetch the full
   history, confirm it covers the spec's `window`; older ideas have `data_check.json`,
   `data_fetch.json` and `data_window.json` instead, still read). Anything an iteration needs to know about what
@@ -61,20 +62,16 @@ Observed: ideas ended with few runs (0–7 for most of the 29 in the backlog), a
 tried were near-identical, so a new one rarely had a real chance. Causes named by the owner:
 the loop stopped on a rule before diagnosing, and it never dug into trade-level evidence.
 
-- Before any variant runs the Quant writes a **pre-registered test plan**: each variant declares
-  the **structural axis** it changes (entry mechanism, exit logic, regime filter, instrument or
-  asset class, timeframe, holding horizon — a parameter nudge is not an axis), what it tests, and
-  which result would change the decision. The Validator reviews it and rejects plans whose
-  variants are mostly one cluster.
-- **Direction (decided 2026-11-24, in effect when the variant loop replaces the plan):** the plan
-  goes. The spec declares the axes instead: each of entry, exit, regime filter, timeframe and
+- **The variant loop (ADR-0020, implemented 2026-11-25) replaced the pre-registered test plan.**
+  The spec declares the axes instead: each of entry, exit, regime filter, timeframe and
   holding horizon is either *open* (`axes`, with a reason drawn from the mechanism, and `options`
   for a timeframe, which must also be in `timeframes` so they are fetched) or *fixed* (`fixed`, with
   a `why` citing the idea). The instrument is always fixed: another instrument is another idea,
   which the owner approves. The Validator reads both lists in `review_spec`. After the first run
-  the Quant proposes each next variant from the results, on one open axis, and the driver allows
-  an axis at most twice. Until the loop exists the plan stage still runs and the axes are
-  declared but not consumed.
+  the Quant proposes each next variant from the results, on one open axis, and an axis is used at
+  most twice. The Validator's `continue` approves the proposal; `reject` and `ready_for_unlock`
+  end the loop. When the computed recommendation is `reject`, or no axis has capacity left, the
+  Quant's step is skipped and the Validator rules alone.
 - Hermes computes return correlation and trade overlap between a new variant and earlier ones;
   above ~0.9 it counts as the same **trial cluster** and is flagged "step too small".
 - Sweeps and diagnostics are free; a **trial** is only a run that is a candidate for selection.

@@ -168,8 +168,8 @@ illegal edge raises, and there is no `--force`.
   the cache. A review objection sends the spec back to `write_spec`, and after two rewrites the
   driver parks an approval. After a verdict, `review_lessons` checks
   `lessons.json` against the numbers and screens each proposed child (`keep` or `drop` with a
-  reason) before `spawn_children`; one rewrite, then an approval is parked; `testing` needs a `plan.json` the Validator has
-  approved and locked; `literature_done` needs a source link (`--link`) unless the source is
+  reason) before `spawn_children`; one rewrite, then an approval is parked; `testing` needs a valid
+  `spec.json`; `literature_done` needs a source link (`--link`) unless the source is
   `discretionary` or `data`; `rejected` needs a failure (`--failure-kind`,
   `--failure-assumption`) and a verdict; `needs_infra` names the missing capability.
 - `validated` is set only by a passed `hermes holdout unlock`; `ready_to_forward_test` only by an
@@ -191,10 +191,16 @@ then the idea parks on an `other` approval and the run exits `2`. A subscription
 the run (exit `3`) and a later `run` resumes it; nothing finished is repeated. An owner decision
 parks the idea and the run exits `0` naming the approval.
 
-The Validator's numbers are computed: `hermes pipeline validate <id>` fills `validation.json`
-(axes, N_eff, DSR, null p, what was **not measured** and the command that would measure it, and a
-`recommendation`); the Validator's verdict can only be as cautious as that or more. After a
-passed review the plan and verdict are read-only on disk. `unlock_holdout` is the driver's, once
+There is no plan stage: the idea runs a **variant loop** (ADR-0020). The spec declares the axes
+later variants may change; `v0` is the rule as specified; each variant is written, checked for
+look-ahead, read, run and measured by the driver (`measurements.json`: N_eff, DSR, null p, what was
+**not measured** and the command that would measure it, whether it duplicates an earlier cluster);
+the Quant then proposes the next variant (one open axis, each at most twice) from the numbers,
+and the Validator's `continue` approves it, `reject` or `ready_for_unlock` ends the loop. A crash
+of a variant is a `run_error` in `reviews.jsonl`, not a stall. The recommendation (computed, in
+`validation.json`) can only be tightened by the Validator's ruling. After a ruling that ends the
+loop the verdict is read-only on disk. `hermes pipeline validate <id>` refills the numbers after an
+extra `hermes analyze --axes …` while the ruling is open. `unlock_holdout` is the driver's, once
 the verdict is `ready_for_unlock`; the driver then parks a `forward_test` approval with a digest (evidence, DSR, holdout PSR against its bar, correlation with the ideas already validated) and a rule-based recommendation; `ready_to_forward_test` stays yours. For an advisor run, `hermes
 pipeline estimate-advisor <idea> <variant> --model M --park` parks an approval carrying the cost
 range, and the run takes `--advisor-approval <id>`. A missing capability becomes a Developer branch
@@ -207,13 +213,12 @@ gates re-run (`HERMES_DEV_BASE` sets the base branch, default `master`). Nothing
 for reflection, whether the thesis is due, and each open idea's next action.
 `hermes pipeline context <id>` is the one thing a fresh session needs. `approvals` and `answer`
 are how you batch-answer what agents parked; only you can (the role must be unset).
-`write <id> spec|plan|validation|lessons --file f.json` (JSON) stores an artifact under the
-writer's `HERMES_ROLE`; `approve-plan` is the Validator's. Those two, `amend-plan` and
-`review-code` are the owner's route: an agent writes JSON into `research/ideas/<id>/inbox/` with
+`write <id> spec|lessons --file f.json` (JSON) stores an artifact under the
+writer's `HERMES_ROLE`. That and `review-code` are the owner's route: an agent writes JSON into `research/ideas/<id>/inbox/` with
 its `Write` tool, and a hook checks it as it is written and commits it through the same store
-calls (a bad file comes back to the agent with the reasons, in the same session). Run a planned variant with
-`hermes run --idea <id> --variant <variant id>`; `hermes trials <id> --plan` lists planned but
-unrun variants and trials that ran outside the plan. With `HERMES_IDEA` set, what an idea reads
+calls (a bad file comes back to the agent with the reasons, in the same session). The driver
+runs a variant with `hermes run --idea <id> --variant v<n>`, and only the variant the loop is on is
+accepted. With `HERMES_IDEA` set, what an idea reads
 is logged and counts against it (see holdout, trials and the deflated Sharpe).
 
 **`parked` is for ideas blocked on something external** — data Hermes can't reach, an
@@ -810,9 +815,9 @@ and **what went unmeasured**.
 | Command | Stage | Does |
 |---|---|---|
 | `hermes ideas [add\|set\|rm]` | 1 | The idea backlog; moves are guarded (ADR-0017) |
-| `hermes pipeline status\|context\|approvals\|answer\|reopen\|write\|approve-plan` | all | State, the context pack, owner approvals, artifacts (`write`: JSON only; the agents use the inbox instead) |
+| `hermes pipeline status\|context\|approvals\|answer\|reopen\|write` | all | State, the context pack, owner approvals, artifacts (`write`: JSON only; the agents use the inbox instead) |
 | `hermes pipeline hook pre\|post` | agents | The Claude Code hooks that gate and commit an agent's inbox files (the runner configures them; not run by hand) |
-| `hermes pipeline run\|step\|validate\|amend-plan\|extension\|estimate-advisor` | all | The driver, the Validator's computed half, plan amendment, the Developer record, the advisor cost |
+| `hermes pipeline run\|step\|validate\|extension\|estimate-advisor` | all | The driver, the refill of a variant's numbers, the Developer record, the advisor cost |
 | `hermes strategies` | 2 | What's runnable; broken files with their error |
 | `hermes run <name>` | 3 | Run + record. `--note` is effectively mandatory |
 | `hermes run <name> --universe <u>` | 3 | The same over a `tickers/*.json` list or `sp500`, one shared capital pool |
