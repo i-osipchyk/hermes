@@ -26,6 +26,7 @@ import json
 import os
 import re
 import tempfile
+from collections.abc import Collection
 from dataclasses import asdict, dataclass, field, fields
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -47,6 +48,7 @@ SPEC_SCHEMA_VERSION = 2
 OPEN_AXES = tuple(a for a in PLAN_AXES if a != "instrument")
 MAX_EXTENSIONS = 3
 MAX_PARAMETERS = 3
+MAX_AXIS_USES = 2        # a spec axis may be used by at most this many approved variants
 
 ROLES = ("researcher", "quant", "validator", "developer", "strategist")
 # How cautious a verdict is: the Validator may move down this list from the recommendation,
@@ -96,6 +98,44 @@ class Spec:
     axes: list[dict] = field(default_factory=list)       # open: {axis, reason, options?}
     fixed: list[dict] = field(default_factory=list)      # fixed by the hypothesis: {axis, why}
     schema_version: int = SPEC_SCHEMA_VERSION
+
+
+@dataclass
+class Proposal:
+    """``proposal.json`` — the Quant's recommendation for the next variant (variant loop). It
+    only recommends: the Validator's ``continue`` approves it, and Hermes records the approval in
+    ``reviews.jsonl``. ``iteration`` is the variant it proposes (v1, v2, ...); v0 comes from the
+    spec."""
+
+    iteration: int = 0
+    recommendation: str = ""        # propose | stop
+    reading: str = ""               # what the last variant's numbers and trades say
+    axis: str = ""                  # one open axis of the spec
+    change: str = ""                # what differs from the last approved variant
+    variant_name: str = ""          # the strategy file stem, ``<strategy>_v<iteration>``
+    would_count_against: str = ""   # the result that would make this variant a failure
+    schema_version: int = SCHEMA_VERSION
+
+
+@dataclass
+class Measurements:
+    """``measurements.json`` — what Hermes measured for one variant, written by the
+    deterministic ``run_and_measure`` step and readable by the Quant. The computed fields that
+    hint at a verdict (``recommendation``, ``candidate_run``) stay in ``validation.json``."""
+
+    iteration: int | None = None     # the variant these numbers are of; None = nothing measured
+    variant: str = ""                # strategy file stem
+    run_key: str = ""
+    n_eff: float | None = None
+    dsr: float | None = None
+    null_p: float | None = None
+    evidence: str = ""               # sufficient | insufficient
+    evidence_reason: str = ""
+    holdout_state: str = ""
+    axes: dict = field(default_factory=dict)             # axis -> pointer into analysis.json
+    not_measured: list[dict] = field(default_factory=list)   # {axis, command}
+    costs_summary: dict = field(default_factory=dict)
+    schema_version: int = SCHEMA_VERSION
 
 
 @dataclass
@@ -185,6 +225,7 @@ class LessonsReview:
 
 
 _TYPES: dict[str, type] = {"spec": Spec, "plan": Plan, "validation": Validation,
+                           "proposal": Proposal, "measurements": Measurements,
                            "lessons": Lessons, "code_review": CodeReview,
                            "plan_review": PlanReview,
                            "lessons_review": LessonsReview}
@@ -192,6 +233,8 @@ _WRITERS: dict[str, tuple[str, ...]] = {
     "spec": ("researcher", "quant"),
     "plan": ("quant", "validator"),
     "validation": ("validator",),
+    "proposal": ("quant",),
+    "measurements": ("driver",),
     "lessons": ("researcher",),
     "code_review": ("validator",),
     "plan_review": (),       # appended by the store itself; no agent edits the history
@@ -515,6 +558,44 @@ def _axis_problems(spec: Spec) -> list[str]:
             out.append("axes[timeframe]: options is empty (the timeframes a variant may use)")
         out.extend(f"axes[timeframe]: option {o} is not in timeframes, so it would not be "
                    "fetched" for o in options if o not in spec.timeframes)
+    return out
+
+
+def validate_proposal(p: Proposal, spec: Spec, axes_used: dict[str, int], *,
+                      used_names: Collection[str] = ()) -> list[str]:
+    """Problems with a proposal's *shape* (empty = valid). ``axes_used`` is how many approved
+    variants each axis already has; ``used_names`` the variant names taken."""
+    out: list[str] = []
+    if p.recommendation not in ("propose", "stop"):
+        out.append(f"recommendation {p.recommendation!r} is not propose or stop")
+    if p.iteration < 1:
+        out.append("iteration starts at 1 (v0 comes from the spec)")
+    if not p.reading.strip():
+        out.append("reading is missing: what the last variant's numbers and trades say")
+    if p.recommendation != "propose":
+        return out
+    opened = {str(a.get("axis", "")) for a in spec.axes}
+    if p.axis in _NUDGE_AXES:
+        out.append(f"axis {p.axis!r} is a parameter nudge, not an axis — "
+                   f"vary one of: {', '.join(sorted(opened))}")
+    elif p.axis == "instrument":
+        out.append("instrument is never an axis: another instrument is another idea, which the "
+                   "owner approves")
+    elif p.axis not in PLAN_AXES:
+        out.append(f"axis {p.axis!r} is not one of {', '.join(PLAN_AXES)}")
+    elif p.axis not in opened:
+        out.append(f"axis {p.axis} is not open in the spec (open: "
+                   f"{', '.join(sorted(opened)) or 'none'}); the spec fixed it")
+    elif axes_used.get(p.axis, 0) >= MAX_AXIS_USES:
+        out.append(f"axis {p.axis} is used up: {axes_used[p.axis]} approved variants, "
+                   f"at most {MAX_AXIS_USES}")
+    for name in ("change", "would_count_against"):
+        if not str(getattr(p, name)).strip():
+            out.append(f"{name} is missing")
+    if p.iteration >= 1 and not p.variant_name.endswith(f"_v{p.iteration}"):
+        out.append(f"variant_name {p.variant_name!r} must end in _v{p.iteration}")
+    if p.variant_name in used_names:
+        out.append(f"variant_name {p.variant_name!r} is already taken")
     return out
 
 

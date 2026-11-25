@@ -153,6 +153,17 @@ _JSON: dict[str, str] = {
   "reviewer": "validator"
 }
 ''',
+    "proposal": '''\
+{
+  "iteration": 1,
+  "recommendation": "propose",
+  "reading": "what the last variant's numbers and trades say",
+  "axis": "one open axis of the spec",
+  "change": "what differs from the last approved variant",
+  "variant_name": "<strategy>_v1",
+  "would_count_against": "the result that would make this variant a failure"
+}
+''',
     "spec_review": '''\
 {
   "approved": false,
