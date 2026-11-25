@@ -445,7 +445,7 @@ class IdeaBook:
                 f"{idea.id}: needs_infra must name the missing capability (failure.detail)")
 
     def _require_artifacts(self, idea: Idea, to: str) -> None:
-        from .artifacts import ArtifactStore, validate_plan, validate_spec, variants_hash
+        from .artifacts import ArtifactStore, validate_spec
 
         store = ArtifactStore(self.ideas_dir)
         if to == "quantified":
@@ -455,14 +455,11 @@ class IdeaBook:
                 raise IllegalTransition(f"{idea.id}: quantified needs a valid spec.json "
                                         f"({store.path(idea.id, 'spec')}): " + "; ".join(problems))
         if to == "testing":
-            plan = store.read(idea.id, "plan")
-            ok = (plan is not None and plan.review.get("approved") is True
-                  and plan.locked_hash == variants_hash(plan.variants)
-                  and not validate_plan(plan))
-            if not ok:
-                raise IllegalTransition(
-                    f"{idea.id}: testing needs a reviewed, locked plan.json "
-                    f"({store.path(idea.id, 'plan')}) — the Validator approves it first")
+            spec = store.read(idea.id, "spec")
+            problems = ["no spec.json"] if spec is None else validate_spec(spec)
+            if problems:
+                raise IllegalTransition(f"{idea.id}: testing needs a valid spec.json "
+                                        f"({store.path(idea.id, 'spec')}): " + "; ".join(problems))
 
     def _holdout_passed(self, idea_id: str) -> bool:
         path = self.holdout_dir / idea_id / "holdout.json"

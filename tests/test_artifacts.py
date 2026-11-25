@@ -282,19 +282,14 @@ def test_quantified_needs_a_valid_spec(book):
     assert book.update(idea.id, status="quantified").status == "quantified"
 
 
-def test_testing_needs_a_locked_reviewed_plan(book):
+def test_testing_needs_a_valid_spec_and_no_plan(book):
     idea = book.add("x", source="discretionary")
     store = ArtifactStore(book.ideas_dir)
     store.write(idea.id, "spec", good_spec(), role="researcher")
     for status in ("quantified", "coded"):
         book.update(idea.id, status=status)
-    with pytest.raises(IllegalTransition, match="plan"):
-        book.update(idea.id, status="testing")
-    store.write(idea.id, "plan", good_plan(), role="quant")
-    with pytest.raises(IllegalTransition, match="reviewed"):
-        book.update(idea.id, status="testing")
-    store.approve_plan(idea.id, reviewer="v", role="validator")
     assert book.update(idea.id, status="testing").status == "testing"
+
 
 
 def test_resuming_from_park_is_not_re_judged(book):

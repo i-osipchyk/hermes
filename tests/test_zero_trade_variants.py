@@ -40,53 +40,30 @@ def test_a_second_run_of_the_variant_that_does_trade_counts_it(proj):
         proj.ledger, idea) == []
 
 
-def test_the_run_step_names_the_variant_that_never_traded(proj):
+def test_a_variant_that_never_traded_goes_to_the_quant_with_the_reason_then_runs_again(proj):
     idea = proj.idea()
+    real = proj.driver.variant_runner
+    calls = []
 
-    def run_one_silent_variant(i, p):
-        plan = proj.store.read(i, "plan")
-        _save(proj, f"{i}-a", i, plan.variants[0]["id"])
-        _save(proj, f"{i}-b", i, plan.variants[1]["id"], seed=9, trades=False)
+    def silent_once(i, name, variant, note, approval):
+        calls.append(variant)
+        if len(calls) == 1:
+            return {"run_key": f"{i}-{variant}", "num_trades": 0}
+        return real(i, name, variant, note, approval)
 
-    proj.runner.scripts[("quant", "run_variants")] = run_one_silent_variant
+    proj.driver.variant_runner = silent_once
+    seen = {}
+    fix = proj.runner.scripts[("quant", "fix_variant")]
+
+    def fix_it(i, p):
+        seen["prompt"] = p
+        fix(i, p)               # the filter was too tight: the file changes
+
+    proj.runner.scripts[("quant", "fix_variant")] = fix_it
 
     summary = proj.driver.run(idea)
 
-    assert summary.stopped == "stalled"
-    assert "no trades" in summary.detail and "v1" in summary.detail
-
-
-def test_changing_the_code_to_fix_it_is_progress_and_goes_to_review_first(proj):
-    idea = proj.idea()
-    proj.driver.run(idea, until="run_variants")
-    state = {"n": 0}
-
-    def fix_then_stop(i, p):
-        plan = proj.store.read(i, "plan")
-        _save(proj, f"{i}-a", i, plan.variants[0]["id"])
-        _save(proj, f"{i}-b", i, plan.variants[1]["id"], seed=9, trades=False)
-        path = proj.tmp / "strategies" / "s1.py"
-        path.write_text(path.read_text() + "# the filter was too tight\n")
-        state["n"] += 1
-
-    proj.runner.scripts[("quant", "run_variants")] = fix_then_stop
-
-    summary = proj.driver.run(idea, max_steps=1)
-
-    assert state["n"] == 1 and summary.steps[0]["outcome"] == "done"     # not a stall
-    act = proj.driver.next(idea)
-    assert (act.role, act.step) == ("driver", "check_lookahead")        # tested, then read
-
-
-def test_the_plan_check_shows_what_ran_without_trading(proj):
-    from hermes.research.reads import ReadsLog
-    from hermes.research.trials import TrialRegistry
-    from hermes.research.validation_fill import _plan_check
-
-    idea = proj.idea()
-    proj.driver.run(idea, until="run_variants")
-    _save(proj, "a", idea, "v1")
-    _save(proj, "b", idea, "v2", seed=9, trades=False)
-    check = _plan_check(idea, proj.store.read(idea, "plan"), proj.ledger,
-                        TrialRegistry(proj.ledger, proj.book, ReadsLog(proj.cfg.ideas_dir)))
-    assert check["planned_not_run"] == ["v0", "v2"] and check["ran_without_trades"] == ["v2"]
+    assert summary.stopped == "parked"                           # it got through, not a stall
+    assert "no trades" in seen["prompt"] and calls == ["v0", "v0"]
+    steps = [r["step"] for r in proj.run_log(idea) if r["role"] != "driver"]
+    assert steps.count("fix_variant") == 1 and steps.count("review_code") == 2

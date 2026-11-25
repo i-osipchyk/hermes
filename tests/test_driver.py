@@ -28,9 +28,10 @@ def test_a_raw_idea_is_driven_to_validated_with_every_artifact_valid(proj):
     assert proj.approvals.get(summary.approval).kind == "forward_test"
     assert proj.book.get(idea).status == "awaiting_approval"      # parked on the forward test
     assert proj.book.get(idea).resume_status == "validated"
-    for name in ("spec", "plan", "validation", "lessons"):
+    for name in ("spec", "measurements", "validation", "lessons"):
         assert proj.store.read(idea, name) is not None, name
-    assert proj.unlocked == [f"{idea}-v1"]
+    assert proj.store.read(idea, "plan") is None                  # there is no plan stage
+    assert proj.unlocked == [f"{idea}-v0"]
     assert proj.history(idea) == [("raw", "quantified", "driver"), ("quantified", "coded", "driver"),
                                   ("coded", "testing", "driver"), ("testing", "validated", "driver"),
                                   ("validated", "awaiting_approval", "driver")]
@@ -42,9 +43,8 @@ def test_the_run_log_is_the_audit_trail(proj):
     proj.driver.run(idea)
     rows = proj.run_log(idea)
     assert [r["step"] for r in rows if r["role"] != "driver"] == [
-        "write_spec", "review_spec", "write_plan", "review_plan", "write_strategy",
-        "review_code",
-        "run_variants", "validate", "reflect", "review_lessons"]
+        "write_spec", "review_spec", "write_variant", "review_code",
+        "reflect_iteration", "review_iteration", "reflect", "review_lessons"]
     assert all({"at", "step", "role", "attempt", "outcome", "duration_s"} <= r.keys()
                for r in rows)
     assert {r["outcome"] for r in rows} == {"verified", "done", "parked"}
@@ -59,17 +59,18 @@ def test_a_crash_resumes_without_repeating_what_finished(tmp_path):
     proj = Project(tmp_path / "crash")
     idea = proj.idea()
     scripts = proj.runner.scripts
-    boom = scripts[("quant", "write_plan")]
+    boom = scripts[("quant", "write_variant")]
 
     def crash(i, p):
         raise RuntimeError("the machine went away")
 
-    scripts[("quant", "write_plan")] = crash
+    scripts[("quant", "write_variant")] = crash
     with pytest.raises(RuntimeError):
         proj.driver.run(idea)
-    assert proj.store.read(idea, "spec") is not None and proj.store.read(idea, "plan") is None
+    assert proj.store.read(idea, "spec") is not None and not (
+        proj.cfg.strategies_dir / "s1.py").exists()
 
-    scripts[("quant", "write_plan")] = boom
+    scripts[("quant", "write_variant")] = boom
     proj.runner.calls.clear()
     summary = proj.driver.run(idea)
 
@@ -131,15 +132,15 @@ def test_step_runs_exactly_one(proj):
 
 def test_until_stops_before_the_named_step(proj):
     idea = proj.idea()
-    summary = proj.driver.run(idea, until="run_variants")
+    summary = proj.driver.run(idea, until="run_and_measure")
     assert summary.stopped == "until" and proj.book.get(idea).status == "testing"
     assert not proj.ledger.entries()
 
 
 def test_the_token_limit_pauses_and_a_later_run_picks_up(proj):
     idea = proj.idea()
-    good = proj.runner.scripts[("quant", "write_plan")]
-    proj.runner.scripts[("quant", "write_plan")] = lambda i, p: RunResult(
+    good = proj.runner.scripts[("quant", "write_variant")]
+    proj.runner.scripts[("quant", "write_variant")] = lambda i, p: RunResult(
         ok=False, paused=True, reset_at="3pm", error="usage limit reached")
 
     summary = proj.driver.run(idea)
@@ -148,7 +149,7 @@ def test_the_token_limit_pauses_and_a_later_run_picks_up(proj):
     assert "3pm" in summary.detail
     assert proj.run_log(idea)[-1]["outcome"] == "paused"
     assert proj.store.read(idea, "spec") is not None                  # finished work is intact
-    proj.runner.scripts[("quant", "write_plan")] = good
+    proj.runner.scripts[("quant", "write_variant")] = good
     assert proj.driver.run(idea).stopped == "parked"
 
 
@@ -177,7 +178,7 @@ def test_a_pending_approval_stops_the_driver_naming_it_and_answering_resumes(pro
 
     assert summary.stopped == "parked" and summary.exit_code == 0
     assert summary.approval == approval.id and "EURUSD" in summary.detail
-    assert proj.runner.calls[-1]["step"] != "write_plan"
+    assert proj.runner.calls[-1]["step"] != "write_variant"
 
     proj.approvals.answer(approval.id, "approved", "ok")
     nxt = proj.driver.run(idea)
@@ -211,7 +212,7 @@ def test_write_spec_is_sent_back_for_a_missing_link_and_the_retry_adds_it(proj):
 
     proj.runner.scripts[("researcher", "write_spec")] = write_spec
 
-    summary = proj.driver.run(idea, until="write_plan")
+    summary = proj.driver.run(idea, until="write_variant")
 
     assert summary.stopped == "until" and len(calls) == 2
     assert "no source link recorded" in calls[1] and "no source link" not in calls[0]
@@ -234,7 +235,7 @@ def test_a_role_that_does_not_record_a_link_is_retried_then_parked(proj):
 
 def test_the_fetch_runs_after_the_spec_review_and_before_quantified_and_is_recorded(proj):
     idea = proj.idea()
-    summary = proj.driver.run(idea, until="write_plan")
+    summary = proj.driver.run(idea, until="write_variant")
     assert summary.stopped == "until"
     log = [r["step"] for r in proj.run_log(idea)]
     assert log.index("write_spec") < log.index("review_spec") < log.index("fetch_data")
@@ -258,7 +259,7 @@ def test_missing_credentials_park_an_owner_approval_and_answering_rechecks(proj)
     proj.data_verdict = "ok"                                  # the owner fixed the environment
     proj.approvals.answer(summary.approval, "approved", "credentials set")
     assert proj.book.get(idea).status == "raw"
-    assert proj.driver.run(idea, until="write_plan").stopped == "until"
+    assert proj.driver.run(idea, until="write_variant").stopped == "until"
     assert proj.book.get(idea).status == "quantified"
 
 
@@ -276,7 +277,7 @@ def test_a_still_missing_credential_parks_again_instead_of_slipping_through(proj
 # --- the analysis the verdict rests on is run before it is read ---------------------
 
 
-def test_validate_measures_the_candidate_before_filling_the_recommendation(proj):
+def test_run_and_measure_analyses_the_run_before_filling_the_numbers(proj):
     idea = proj.idea()
     order = []
     inner = proj.analyze
@@ -293,17 +294,17 @@ def test_validate_measures_the_candidate_before_filling_the_recommendation(proj)
 
 def test_nothing_is_analysed_when_the_stored_analysis_already_covers_the_axes(proj):
     idea = proj.idea()
-    proj.driver.run(idea, until="validate")
-    key = proj.driver.next(idea) and f"{idea}-v1"
-    d = proj.ledger.path / key
+    real = proj.driver.variant_runner
     axes = [{"axis": a, "ran": True, "note": "", "data": {}, "error": None}
             for a in ("validation", "deflation", "null", "costs")]
-    (d / "analysis.json").write_text(json.dumps({"run_key": key, "axes": axes}))
-    # whichever cluster is the candidate, the other one is analysed; cover both
-    for other in (f"{idea}-v0", f"{idea}-v2"):
-        (proj.ledger.path / other / "analysis.json").write_text(json.dumps(
-            {"run_key": other, "axes": axes}))
 
+    def covered(i, name, variant, note, approval):
+        out = real(i, name, variant, note, approval)
+        (proj.ledger.path / out["run_key"] / "analysis.json").write_text(
+            json.dumps({"run_key": out["run_key"], "axes": axes}))
+        return out
+
+    proj.driver.variant_runner = covered
     proj.driver.run(idea)
 
     assert proj.analyzed == []
@@ -332,7 +333,7 @@ def test_a_role_step_is_told_which_inbox_file_to_write(proj):
 def test_a_step_with_no_inbox_file_is_not_told_to_write_one(proj):
     idea = proj.idea()
     proj.driver.run(idea)
-    quant = [c for c in proj.runner.calls if c["step"] == "write_strategy"]
+    quant = [c for c in proj.runner.calls if c["step"] == "write_variant"]
     assert quant and "inbox" not in quant[0]["prompt"]
 
 
@@ -381,7 +382,7 @@ def test_a_window_the_data_cannot_cover_goes_back_to_the_researcher_once_then_pa
 
     proj.runner.scripts[("researcher", "write_spec")] = write_spec
 
-    proj.driver.run(idea, until="write_plan")
+    proj.driver.run(idea, until="write_variant")
 
     assert len(rewrites) == 2
     assert "data starts 2013-05-01" in rewrites[1]
@@ -392,6 +393,6 @@ def test_a_researcher_who_leaves_the_mismatched_window_alone_stalls(proj):
     idea = proj.idea()
     proj.fetch_row = {**proj.fetch_row, "first": "2013-05-01T00:00:00+00:00"}
 
-    summary = proj.driver.run(idea, until="write_plan")
+    summary = proj.driver.run(idea, until="write_variant")
 
     assert summary.stopped == "stalled" and "window" in summary.detail

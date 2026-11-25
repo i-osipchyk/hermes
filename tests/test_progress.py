@@ -181,9 +181,9 @@ def _log(proj, idea):
 
 def test_every_step_is_announced_with_its_role_and_outcome(proj):
     idea = proj.idea()
-    proj.driver.run(idea, until="run_variants")
+    proj.driver.run(idea, until="run_and_measure")
     log = _log(proj, idea)
-    for needle in ("write_spec", "researcher", "write_plan", "review_plan", "fetch_data",
+    for needle in ("write_spec", "researcher", "write_variant", "review_code", "fetch_data",
                    "mark_quantified", "verified"):
         assert needle in log, needle
 

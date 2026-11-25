@@ -38,6 +38,15 @@ under `strategies/` as before; the hook refuses every other path.
   The file must *build*: it imports, `build_backtest()` returns a fresh `Strategy` each call, its base
   timeframe is one of the spec's, and it declares no more parameters than the spec named — the driver
   checks this and sends it back with the error if not.
+- **write_variant:** the first variant (v0) is the rule exactly as the spec writes it, in a strategy
+  file whose stem you set with `hermes ideas set <idea> --strategy <name>`; a later one is the
+  approved proposal's file (`variant_name`), the same code with **only** the one change it names
+  on the one axis it names. Follow `hermes-strategy`; the file must build, and a later variant must
+  differ from the one before.
+- **fix_variant:** the variant would not pass: the truncation test failed (`lookahead` in your
+  context), the Validator objected (`code_review`), or its run crashed or never traded
+  (`run_errors`). Fix what each names in the file, nothing else; a fix that changes nothing is not
+  accepted.
 - **fix_strategy:** either the driver's look-ahead check failed (what changed is in your context
   under `lookahead`: the first decision that differed when the future was cut off, or the reads the
   static scan refused: a file, a URL, the cache, `os.environ`) or the Validator read your strategy

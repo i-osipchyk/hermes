@@ -187,8 +187,13 @@ def _lessons_review(idea_id: str, data: dict, role: str, step: str, c: Context) 
 def _code_review(idea_id: str, data: dict, role: str, step: str, c: Context) -> list[str]:
     """``{strategy, approved, objections, reviewer}``: one file, as it is right now."""
     from .code_review import record_review
+    from .loop import current_iteration, loop_variants
+    from .reviews import ReviewLog
 
-    name = str(data.get("strategy") or c.book.get(idea_id).strategy or "")
+    iteration = current_iteration(ReviewLog(c.store.root, idea_id))
+    variants = loop_variants(c.store, idea_id)       # the file the loop is on, if past v0
+    name = str(data.get("strategy") or (variants[-1] if variants else c.book.get(idea_id).strategy)
+               or "")
     if not name:
         return ["strategy is missing (the file stem; the idea names none)"]
     approved = data.get("approved")
@@ -197,7 +202,8 @@ def _code_review(idea_id: str, data: dict, role: str, step: str, c: Context) -> 
     try:
         record_review(c.store, idea_id, name, c.strategies_dir, approved=approved,
                       objections=list(data.get("objections") or []),
-                      reviewer=str(data.get("reviewer") or role), role=role)
+                      reviewer=str(data.get("reviewer") or role), role=role,
+                      iteration=iteration)
     except (ValueError, PermissionError) as e:
         return [str(e)]
     return []

@@ -12,7 +12,7 @@ from hermes.research.driver import Driver, DriverConfig, ScriptedRunner, role_en
 from hermes.research.ledger import RunLedger, RunMeta
 from hermes.research.lessons_review import record_lessons_review
 from hermes.research.spec_review import record_spec_review
-from tests.artifact_helpers import good_plan, good_spec
+from tests.artifact_helpers import good_spec
 
 T0 = datetime(2023, 1, 2, tzinfo=UTC)
 
@@ -52,6 +52,8 @@ class Project:
                                 "last": "2026-11-01T00:00:00+00:00"}
         self.lookahead_script: list = []            # results to hand out in order, then "passed"
         self.lookahead_calls: list[tuple[str, str]] = []
+        self.variant_runs: list[tuple] = []
+        driver_kw.setdefault("variant_runner", self.run_variant)
         self.driver = Driver(self.cfg, self.runner, unlocker=self.unlock, filler=self.fill,
                              lookahead_checker=self.lookahead,
                              preflighter=self.preflight, analyzer=self.analyze,
@@ -69,40 +71,77 @@ class Project:
     def happy_scripts(self) -> dict:
         return {
             ("researcher", "write_spec"): lambda i, p: self.store.write(i, "spec", good_spec()),
-            ("quant", "write_plan"): lambda i, p: self.store.write(i, "plan", good_plan()),
-            ("validator", "review_plan"):
-                lambda i, p: self.store.approve_plan(i, reviewer="v"),
-            ("quant", "write_strategy"): self._write_strategy,
+            ("quant", "write_variant"): self._write_variant,
+            ("quant", "fix_variant"): self._fix_variant,
             ("validator", "review_code"): self._review_code,
+            ("quant", "reflect_iteration"): self._reflect_iteration,
+            ("validator", "review_iteration"): self._review_iteration,
             ("validator", "review_lessons"): lambda i, p: record_lessons_review(
                 self.store, i, approved=True, objections=[], reviewer="v"),
             ("validator", "review_spec"): lambda i, p: record_spec_review(
                 self.store, i, approved=True, objections=[], reviewer="v"),
-            ("quant", "run_variants"): self._run_variants,
-            ("validator", "validate"): lambda i, p: self.store.write(i, "validation", Validation(
-                verdict=self.recommendation, rationale="the gate reads as recommended",
-                failure={"kind": "no_edge", "assumption": "momentum persists"}
-                if self.recommendation == "reject" else None,
-                override_reason="")),
             ("researcher", "reflect"): lambda i, p: self.store.write(i, "lessons", Lessons(
                 outcome="done", would_change_my_mind="a different instrument",
                 tested={"clusters": ["c1"]},
                 failure={"kind": "no_edge", "assumption": "momentum persists"})),
         }
 
+    # --- the loop's scripted roles ---------------------------------------------------
+
+    def state(self, idea):
+        from hermes.research.code_review import find_strategy
+        from hermes.research.ledger import strategy_hash
+        from hermes.research.loop import loop_state
+
+        def h(name):
+            path = find_strategy(self.tmp / "strategies", name)
+            return strategy_hash(path) if path else None
+        return loop_state(self.book.get(idea), self.store.read(idea, "spec"), self.store,
+                          file_hash=h)
+
+    def _inbox(self, idea, role, step, data):
+        from hermes.research import inbox
+        path = inbox.inbox_dir(self.cfg.ideas_dir, idea) / inbox.spec_for(role, step).file
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data))
+        problems = inbox.commit(role, step, idea, path, ctx=inbox.Context(
+            self.store, self.book, self.ledger, self.cfg.strategies_dir))
+        assert not problems, problems
+
+    def _write_variant(self, idea, prompt):
+        st = self.state(idea)
+        (self.tmp / "strategies" / f"{st.variant or 's1'}.py").write_text(
+            f"# variant {st.iteration}\n")
+        if st.iteration == 0:
+            self.book.update(idea, strategy="s1")
+
+    def _fix_variant(self, idea, prompt):
+        path = self.tmp / "strategies" / f"{self.state(idea).variant}.py"
+        path.write_text(path.read_text() + "# fixed\n")
+
     def _review_code(self, idea, prompt):
         from hermes.research.code_review import record_review
-        record_review(self.store, idea, self.book.get(idea).strategy, self.tmp / "strategies",
-                      approved=True, objections=[], reviewer="v")
+        st = self.state(idea)
+        record_review(self.store, idea, st.variant, self.tmp / "strategies",
+                      approved=True, objections=[], reviewer="v", iteration=st.iteration)
 
-    def _write_strategy(self, idea, prompt):
-        (self.tmp / "strategies" / "s1.py").write_text("# strategy\n")
-        self.book.update(idea, strategy="s1")
+    def _reflect_iteration(self, idea, prompt):
+        n = self.state(idea).iteration
+        self._inbox(idea, "quant", "reflect_iteration", {
+            "iteration": n + 1, "recommendation": "stop", "reading": "nothing left to try"})
 
-    def _run_variants(self, idea, prompt):
-        plan = self.store.read(idea, "plan")
-        for n, v in enumerate(plan.variants):
-            save_run(self.ledger, f"{idea}-{v['id']}", idea, v["id"], 100 + 37 * n)
+    def _review_iteration(self, idea, prompt):
+        self._inbox(idea, "validator", "review_iteration", {
+            "verdict": self.recommendation, "rationale": "the gate reads as recommended",
+            "failure": {"kind": "no_edge", "assumption": "momentum persists"}
+            if self.recommendation == "reject" else None})
+
+    def run_variant(self, idea, name, variant, note, approval):
+        """Stands for ``hermes run``: one run per variant, with trades."""
+        self.variant_runs.append((name, variant, note, approval))
+        key = f"{idea}-{variant}"
+        save_run(self.ledger, key, idea, variant, 100 + 37 * len(self.variant_runs))
+        return {"run_key": key, "num_trades": 10}
 
     # --- the driver's seams ----------------------------------------------------------
 
@@ -128,7 +167,7 @@ class Project:
 
     def fill(self, idea, driver):
         return Validation(recommendation=self.recommendation, recommendation_reason="test",
-                          candidate_run=f"{idea}-v1", evidence="sufficient")
+                          candidate_run=f"{idea}-v0", evidence="sufficient")
 
     def unlock(self, idea, run_key):
         self.unlocked.append(run_key)

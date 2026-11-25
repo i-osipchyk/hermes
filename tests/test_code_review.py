@@ -194,7 +194,7 @@ def _loop_project(tmp_path, objections_before_approval):
         path.write_text(path.read_text() + f"# fix {state['fixes']}\n")
 
     proj.runner.scripts[("validator", "review_code")] = review
-    proj.runner.scripts[("quant", "fix_strategy")] = fix
+    proj.runner.scripts[("quant", "fix_variant")] = fix
     return proj, state
 
 
@@ -202,21 +202,21 @@ def test_code_goes_round_the_loop_until_it_is_approved_then_testing_starts(tmp_p
     proj, state = _loop_project(tmp_path, objections_before_approval=2)
     idea = proj.idea()
 
-    summary = proj.driver.run(idea, until="run_variants")
+    summary = proj.driver.run(idea, until="run_and_measure")
 
     assert summary.stopped == "until"
     assert (state["reviews"], state["fixes"]) == (3, 2)
     assert proj.book.get(idea).status == "testing"
     steps = [r["step"] for r in proj.run_log(idea) if r["role"] != "driver"]
-    assert steps[steps.index("write_strategy"):] == [
-        "write_strategy", "review_code", "fix_strategy", "review_code", "fix_strategy",
+    assert steps[steps.index("write_variant"):] == [
+        "write_variant", "review_code", "fix_variant", "review_code", "fix_variant",
         "review_code"]
     assert "the exit peeks at the next bar" in state["prompt"]      # the Quant is told what to fix
 
 
 def test_a_fix_that_changes_nothing_is_not_accepted(tmp_path):
     proj, state = _loop_project(tmp_path, objections_before_approval=1)
-    proj.runner.scripts[("quant", "fix_strategy")] = lambda i, p: None
+    proj.runner.scripts[("quant", "fix_variant")] = lambda i, p: None
     idea = proj.idea()
 
     summary = proj.driver.run(idea)
@@ -238,7 +238,7 @@ def test_a_loop_that_never_converges_parks_for_the_owner(tmp_path):
 def test_an_edit_during_testing_is_read_again_before_the_next_run(tmp_path):
     proj, state = _loop_project(tmp_path, objections_before_approval=0)
     idea = proj.idea()
-    proj.driver.run(idea, until="run_variants")
+    proj.driver.run(idea, until="run_and_measure")
     path = proj.tmp / "strategies" / "s1.py"
     path.write_text(path.read_text() + "# a bug fix mid-test\n")
 
@@ -313,7 +313,7 @@ def test_the_validator_is_told_which_files_wait_for_it(tmp_path):
 
     proj = Project(tmp_path)
     idea = proj.idea()
-    proj.driver.run(idea, until="run_variants")
+    proj.driver.run(idea, until="run_and_measure")
     (proj.tmp / "strategies" / "s1_v1.py").write_text("# variant\n")
     from hermes.research.code_review import request_review
     request_review(proj.store.root, idea, "s1_v1")
@@ -370,12 +370,12 @@ def test_a_leaky_file_goes_to_the_quant_with_the_differences_before_the_validato
         reason="decisions before 2023-03-01 10:00 changed when the future was removed"))
     idea = proj.idea()
 
-    summary = proj.driver.run(idea, until="run_variants")
+    summary = proj.driver.run(idea, until="run_and_measure")
 
     assert summary.stopped == "until" and proj.book.get(idea).status == "testing"
     steps = [r["step"] for r in proj.run_log(idea)]
-    start = steps.index("write_strategy")
-    assert steps[start:start + 5] == ["write_strategy", "check_lookahead", "fix_strategy",
+    start = steps.index("write_variant")
+    assert steps[start:start + 5] == ["write_variant", "check_lookahead", "fix_variant",
                                       "check_lookahead", "review_code"]
     assert "truncated did not" in state["prompt"]          # the Quant is told what changed
     assert len(proj.lookahead_calls) == 2
@@ -384,7 +384,7 @@ def test_a_leaky_file_goes_to_the_quant_with_the_differences_before_the_validato
 def test_a_fix_that_leaves_the_leaky_file_unchanged_is_not_accepted(tmp_path):
     proj, state = _loop_project(tmp_path, objections_before_approval=0)
     proj.lookahead_script.append(LookaheadResult("failed", first_difference="d", reason="r"))
-    proj.runner.scripts[("quant", "fix_strategy")] = lambda i, p: None
+    proj.runner.scripts[("quant", "fix_variant")] = lambda i, p: None
     idea = proj.idea()
 
     summary = proj.driver.run(idea)
@@ -403,10 +403,10 @@ def test_a_file_the_scan_refuses_is_sent_back_without_running_the_check(tmp_path
         state["prompt"] = prompt
         (proj.tmp / "strategies" / "s1.py").write_text("x = 1\n")
 
-    proj.runner.scripts[("quant", "write_strategy")] = write
-    proj.runner.scripts[("quant", "fix_strategy")] = fix
+    proj.runner.scripts[("quant", "write_variant")] = write
+    proj.runner.scripts[("quant", "fix_variant")] = fix
     idea = proj.idea()
 
-    proj.driver.run(idea, until="run_variants")
+    proj.driver.run(idea, until="run_and_measure")
 
     assert "open()" in state["prompt"] and len(proj.lookahead_calls) == 1   # only the fixed file

@@ -142,19 +142,22 @@ def test_the_idea_is_not_coded_if_the_strategy_stops_building_after_it_was_writt
     assert proj.book.get(idea).resume_status == "quantified"       # parked, never coded
 
 
-def test_every_strategy_a_plan_variant_names_is_built_too(tmp_path):
-    from tests.artifact_helpers import good_plan
+def test_every_variant_the_loop_approved_is_built_too(tmp_path):
+    from hermes.research.artifacts import Proposal
+    from hermes.research.loop import record_proposal
+    from tests.artifact_helpers import good_spec
     from tests.pipeline_helpers import Project
 
     proj = Project(tmp_path)
     idea = proj.idea()
+    proj.store.write(idea, "spec", good_spec(), role="researcher")
+    proj.book.update(idea, strategy="s1")
     seen = []
     proj.driver.strategy_checker = lambda name, spec: (seen.append(name), [])[1]
-    plan = good_plan()
-    plan.variants[1]["strategy"] = "s2"
-    proj.runner.scripts[("quant", "write_plan")] = lambda i, p: proj.store.write(i, "plan", plan)
-    (proj.tmp / "strategies" / "s2.py").write_text("# the variant\n")
+    record_proposal(proj.store, idea, Proposal(
+        iteration=1, recommendation="propose", axis="entry", change="c", variant_name="s1_v1",
+        reading="r", would_count_against="w"), reviewer="validator")
 
-    proj.driver.run(idea, until="mark_coded")
+    assert proj.driver._strategy_problems(idea) == []
 
-    assert {"s1", "s2"} <= set(seen)
+    assert {"s1", "s1_v1"} <= set(seen)

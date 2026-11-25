@@ -21,7 +21,7 @@ def proj(tmp_path):
 
 def _to_testing(proj):
     idea = proj.idea()
-    proj.driver.run(idea, until="run_variants")
+    proj.driver.run(idea, until="run_and_measure")
     assert proj.book.get(idea).status == "testing"
     return idea
 
@@ -101,7 +101,7 @@ def test_testing_does_not_fetch_again_once_the_spec_stage_has(proj):
     idea = _to_testing(proj)
     n = len(proj.fetched)
     act = proj.driver.next(idea)
-    assert (act.role, act.step) == ("quant", "run_variants")
+    assert (act.role, act.step) == ("driver", "run_and_measure")
     assert len(proj.fetched) == n
 
 
@@ -120,7 +120,7 @@ def test_an_idea_that_fetched_under_the_old_files_is_not_fetched_again(proj):
     (d / "data_fetch.json").write_text(json.dumps({"rows": _report(proj, idea)["rows"]}))
     (d / "data_report.json").unlink()
     act = proj.driver.next(idea)
-    assert (act.role, act.step) == ("quant", "run_variants")
+    assert (act.role, act.step) == ("driver", "run_and_measure")
 
 
 def test_the_fetch_is_not_repeated_on_a_resume(proj):

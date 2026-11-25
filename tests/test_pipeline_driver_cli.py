@@ -50,7 +50,7 @@ def _scripted(lab, monkeypatch, overrides=None):
         ("researcher", "write_spec"): lambda i, p: lab.store.write(i, "spec", good_spec()),
         ("validator", "review_spec"): lambda i, p: record_spec_review(
             lab.store, i, approved=True, objections=[], reviewer="v"),
-        ("quant", "write_plan"): lambda i, p: lab.store.write(i, "plan", good_plan()),
+        ("quant", "write_variant"): lambda i, p: lab.store.write(i, "plan", good_plan()),
         ("validator", "review_plan"): lambda i, p: lab.store.approve_plan(i, reviewer="v"),
         ("researcher", "reflect"): lambda i, p: lab.store.write(i, "lessons", Lessons(outcome="x")),
     }
@@ -64,11 +64,10 @@ def test_run_drives_an_idea_until_the_named_step(lab, capsys, monkeypatch):
     idea = lab.book.add("x", source="discretionary").id
     runner = _scripted(lab, monkeypatch)
 
-    code, d, _ = _pipeline(lab, capsys, "run", idea, "--until", "write_strategy")
+    code, d, _ = _pipeline(lab, capsys, "run", idea, "--until", "write_variant")
 
     assert code == EXIT_OK and d["stopped"] == "until"
-    assert [c["step"] for c in runner.calls] == ["write_spec", "review_spec", "write_plan",
-                                                    "review_plan"]
+    assert [c["step"] for c in runner.calls] == ["write_spec", "review_spec"]
     assert lab.book.get(idea).status == "quantified"
 
 

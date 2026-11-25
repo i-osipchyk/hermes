@@ -138,28 +138,33 @@ def record_review(store: Any, idea_id: str, name: str, strategies_dir: Path | st
                   approved: bool, objections: list[str], reviewer: str,
                   role: str | None = None, iteration: int | None = None) -> dict:
     """Append the Validator's review of the file as it is right now to ``reviews.jsonl``, and
-    return it as ``{strategy, hash, approved, objections, reviewer, at}``."""
+    return it as ``{strategy, hash, approved, objections, reviewer, at, iteration}``. The
+    iteration is the loop's current one unless given."""
     from .reviews import open_log
 
     store.check_writer("code_review", role)
     path = find_strategy(strategies_dir, name)
     if path is None:
         raise ValueError(f"no strategy file {name}.py under {strategies_dir}")
-    e = open_log(store.root, idea_id).append(
+    from .loop import current_iteration
+
+    log = open_log(store.root, idea_id)
+    e = log.append(
         "code", subject=strategy_hash(path), approved=approved, objections=list(objections),
-        reviewer=reviewer, iteration=iteration, strategy=name)
+        reviewer=reviewer, strategy=name,
+        iteration=current_iteration(log) if iteration is None else iteration)
     return {"strategy": name, "hash": e["subject"], "approved": approved,
             "objections": e["objections"], "reviewer": reviewer, "at": e["at"],
-            "iteration": iteration}
+            "iteration": e["iteration"]}
 
 
 def rounds(store: Any, idea_id: str, name: str) -> int:
-    """How many times this strategy has been sent back: Validator objections and failed
-    look-ahead checks."""
+    """How many times this strategy has been sent back: Validator objections, failed look-ahead
+    checks and crashes of its run."""
     from .reviews import open_log
 
     log = open_log(store.root, idea_id)
-    return sum(1 for k in ("code", "lookahead") for e in log.entries(k, strategy=name)
+    return sum(1 for k in ("code", "lookahead", "run_error") for e in log.entries(k, strategy=name)
                if e["verdict"] == "objected")
 
 

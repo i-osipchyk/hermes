@@ -188,9 +188,13 @@ def record_lookahead(ideas_dir: Path | str, idea_id: str, name: str, path: Path 
     failed = result.status == "failed"
     objections = [result.first_difference or result.reason or "the truncation test failed"] \
         if failed else []
-    open_log(ideas_dir, idea_id).append(
+    from .loop import current_iteration
+
+    log = open_log(ideas_dir, idea_id)
+    log.append(
         "lookahead", subject=strategy_hash(Path(path)), approved=not failed,
-        objections=objections, reviewer="hermes", iteration=iteration, strategy=name,
+        objections=objections, reviewer="hermes", strategy=name,
+        iteration=current_iteration(log) if iteration is None else iteration,
         status=result.status, cuts=[c.isoformat() for c in result.cuts],
         first_difference=result.first_difference, reason=result.reason)
 

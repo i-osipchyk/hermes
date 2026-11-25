@@ -78,7 +78,7 @@ def test_a_transient_blip_is_waited_out_and_does_not_use_an_attempt(proj):
         return good(i, p)
 
     proj.runner.scripts[("researcher", "write_spec")] = flaky
-    summary = proj.driver.run(idea, until="write_plan")
+    summary = proj.driver.run(idea, until="write_variant")
 
     assert summary.stopped == "until" and state["n"] == 3
     assert proj.sleeps == [30.0, 120.0]                    # waited, twice, in order

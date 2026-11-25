@@ -60,7 +60,7 @@ from .lookahead_check import (
     record_lookahead,
     scan_strategy,
 )
-from .loop import LoopState, approved_proposals, loop_state
+from .loop import LoopState, approved_proposals, loop_state, loop_variants
 from .pipeline import Action, next_action, ran_variants, variants_without_trades
 from .progress import Progress
 from .reads import ReadsLog
@@ -326,15 +326,13 @@ class Driver:
                 return self._stall(idea_id, act, [
                     f"the lessons review did not converge: {n} rounds of objections; "
                     "read lessons_review.json and decide"], n, t0)
-        if act.step == "fix_strategy":
-            idea = self.book.get(idea_id)
-            st = code_state(idea, self.store.read(idea_id, "plan"), self.store,
-                            self.cfg.strategies_dir)
-            worst = max((rounds(self.store, idea_id, n) for n in st.objected), default=0)
+        if act.step == "fix_variant":
+            st = self.loop_state(idea_id)
+            worst = rounds(self.store, idea_id, st.variant)
             if worst >= MAX_CODE_ROUNDS:
                 return self._stall(idea_id, act, [
-                    f"the code review did not converge: {worst} rounds of objections to "
-                    f"{', '.join(st.objected)}; read code_review.json and decide"], worst, t0)
+                    f"{st.variant_id} did not converge: {worst} rounds of objections, leaks and "
+                    f"crashes in {st.variant}; read reviews.jsonl and decide"], worst, t0)
         return self._role_step(idea_id, act, t0)
 
     def _fetch_data(self, idea_id: str) -> dict | None:
@@ -440,12 +438,12 @@ class Driver:
             return ""
 
     def _run_lookahead(self, idea_id: str) -> None:
-        """Test every strategy file that has no result yet: the static scan first (reads that
-        bypass the data sources, which the truncation test cannot see), then the truncation test.
-        Both are recorded in ``lookahead.json``; a failure sends the file back to the Quant."""
-        idea = self.book.get(idea_id)
-        st = code_state(idea, self.store.read(idea_id, "plan"), self.store, self.cfg.strategies_dir)
-        for name in st.unchecked:
+        """Test the variant the loop is on: the static scan first (reads that bypass the data
+        sources, which the truncation test cannot see), then the truncation test. Both are
+        recorded as a ``lookahead`` entry of the review log; a failure sends the file back to the
+        Quant."""
+        st = self.loop_state(idea_id)
+        for name in [st.variant] if st.phase == "check_lookahead" else []:
             path = find_strategy(self.cfg.strategies_dir, name)
             if path is None:
                 continue
@@ -456,13 +454,46 @@ class Driver:
                                                 "test cannot see: " + "; ".join(scan[:5]))
             else:
                 result = self.lookahead_checker(idea_id, name)
-            record_lookahead(self.cfg.ideas_dir, idea_id, name, path, result)
+            record_lookahead(self.cfg.ideas_dir, idea_id, name, path, result,
+                             iteration=st.iteration)
             self._say(idea_id, f"look-ahead check {name}: {result.status}"
                       + (f" — {result.reason}" if result.status != "passed" else ""), 1)
 
     def _check_strategy(self, name: str, spec: Any) -> list[str]:
         from .strategy_check import check_strategy_isolated
         return check_strategy_isolated(self.cfg.strategies_dir, name, spec)
+
+    def _variant_problems(self, idea_id: str, *, fixing: bool = False) -> list[str]:
+        """What is still wrong with the variant the loop is on after the Quant wrote or fixed it:
+        no file, a file identical to the last variant, a fix that changed nothing, or a file that
+        does not build."""
+        st = self.loop_state(idea_id)
+        name = st.variant
+        if not name:
+            return ["the idea has no strategy (`hermes ideas set <idea> --strategy <name>`)"]
+        path = find_strategy(self.cfg.strategies_dir, name)
+        if path is None:
+            return [f"strategy file {name}.py is not under {self.cfg.strategies_dir}"]
+        if fixing and st.phase == "fix_variant":
+            return [self._why_unfixed(idea_id, st, strategy_hash(path))]
+        if not fixing and st.iteration > 0:
+            names = [self.book.get(idea_id).strategy, *loop_variants(self.store, idea_id)]
+            before = find_strategy(self.cfg.strategies_dir, names[-2])
+            if before is not None and strategy_hash(before) == strategy_hash(path):
+                return [f"{name}.py is identical to {names[-2]}.py: write the change the "
+                        "approved proposal names"]
+        spec = self.store.read(idea_id, "spec")
+        return [f"{name}: {p}" for p in self.strategy_checker(name, spec)]
+
+    def _why_unfixed(self, idea_id: str, st: LoopState, file_hash: str) -> str:
+        log = open_log(self.store.root, idea_id)
+        err = log.current("run_error", st.iteration)
+        if err is not None and err["subject"] == file_hash:
+            return (f"{st.variant} is unchanged since it crashed: {err['objections'][0][:300]}")
+        if log.state("lookahead", st.iteration, file_hash) == "objected":
+            return (f"{st.variant} is unchanged since its look-ahead check failed; read "
+                    "`lookahead` in your context and remove what lets a decision see the future")
+        return f"{st.variant} is unchanged since the objections; fix what the review asked for"
 
     def _strategy_problems(self, idea_id: str) -> list[str]:
         """Build every strategy file the idea rests on (its own, and any a plan variant names)."""
@@ -472,7 +503,8 @@ class Driver:
         spec = self.store.read(idea_id, "spec")
         out: list[str] = []
         for name in strategy_names(idea, self.store.read(idea_id, "plan"),
-                                   read_requests(self.store.root, idea_id)):
+                                   read_requests(self.store.root, idea_id),
+                                   loop_variants(self.store, idea_id)):
             out += [f"{name}: {p}" for p in self.strategy_checker(name, spec)]
         return out
 
@@ -760,13 +792,8 @@ class Driver:
             if self._locked(idea_id) or plan.review.get("objections"):
                 return []                          # approved, or sent back with objections
             return ["the plan was neither approved nor given objections"]
-        if step == "write_strategy":
-            name = self.book.get(idea_id).strategy
-            if not name:
-                return ["the idea has no strategy (`hermes ideas set <idea> --strategy <name>`)"]
-            if not list(Path(self.cfg.strategies_dir).rglob(f"{name}.py")):
-                return [f"strategy file {name}.py is not under {self.cfg.strategies_dir}"]
-            return self._strategy_problems(idea_id)         # it builds, not just exists
+        if step == "write_variant":
+            return self._variant_problems(idea_id)
         if step == "run_variants":
             plan = s.read(idea_id, "plan")
             ran = ran_variants(self.ledger, idea_id)
@@ -783,24 +810,15 @@ class Driver:
                         "with no data, a filter that never fires, a bug) and fix the strategy; "
                         "an edit is read by the Validator before it runs again"]
             return [f"variants not run: {', '.join(missing)}"]
-        if step in ("review_code", "fix_strategy"):
-            idea = self.book.get(idea_id)
-            st = code_state(idea, s.read(idea_id, "plan"), s, self.cfg.strategies_dir)
-            if st.missing:
-                return [f"strategy file(s) not found under {self.cfg.strategies_dir}: "
-                        f"{', '.join(st.missing)}"]
-            if step == "review_code" and st.pending:
-                return [f"not reviewed yet: {', '.join(st.pending)} "
+        if step == "review_code":
+            st = self.loop_state(idea_id)
+            if st.phase == "review_code":
+                return [f"not reviewed yet: {st.variant} "
                         "(`hermes pipeline review-code <idea> --strategy <name> --approve` or "
                         "`--object <text>`)"]
-            if step == "fix_strategy" and st.leaky:
-                return [f"{', '.join(st.leaky)} is unchanged since its look-ahead check failed; "
-                        "read `lookahead` in your context and remove what lets a decision see "
-                        "the future"]
-            if step == "fix_strategy" and st.objected:
-                return [f"{', '.join(st.objected)} is unchanged since the objections; "
-                        "fix what the review asked for"]
-            return self._strategy_problems(idea_id) if step == "fix_strategy" else []
+            return []
+        if step == "fix_variant":
+            return self._variant_problems(idea_id, fixing=True)
         if step == "validate":
             v = s.read(idea_id, "validation")
             return ["validation.json was not written"] if v is None else validate_validation(v)
@@ -961,6 +979,8 @@ class Driver:
             idea_id, iteration=st.iteration, variant=name, run_key=key, book=self.book,
             store=self.store, ledger=self.ledger, registry=registry,
             reads=ReadsLog(self.cfg.ideas_dir))
+        if self.filler is not None:          # a seam for the computed half (tests)
+            validation = self.filler(idea_id, self)
         self.store.write_mechanical(idea_id, validation, role="validator")
         self.store.write(idea_id, "measurements", measurements, role="driver")
         return None

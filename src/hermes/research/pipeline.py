@@ -13,11 +13,13 @@ from typing import Any
 
 from .artifacts import validate_spec, variants_hash
 from .children import read_children
-from .code_review import code_state
+from .code_review import find_strategy
 from .data_fetch import fetched, read_data_report, report_current
 from .dev_flow import read_extensions
 from .ideas import lacks_source_link
+from .ledger import strategy_hash
 from .lessons_review import lessons_state
+from .loop import loop_state
 from .spec_review import spec_state
 from .thesis import DEFAULT_THESIS_PATH, due
 from .violations import ViolationLog
@@ -40,27 +42,43 @@ def _locked(plan: Any) -> bool:
                 and plan.locked_hash == variants_hash(plan.variants))
 
 
-def _sent_back(plan: Any) -> bool:
-    """The Validator wrote objections instead of approving: the Quant revises."""
-    return bool(plan and not _locked(plan) and plan.review.get("objections"))
+def _loop_action(idea: Any, spec: Any, store: Any, strategies_dir: Path | str) -> Action | None:
+    """The variant loop (``loop.py``): write, check for look-ahead, read, run and measure, reflect,
+    rule. The status only follows along: ``quantified`` and ``coded`` become ``testing`` once the
+    first variant has been checked and read."""
+    def file_hash(name: str) -> str | None:
+        path = find_strategy(strategies_dir, name)
+        return strategy_hash(path) if path else None
 
-
-def _code_action(idea: Any, plan: Any, store: Any, strategies_dir: Path | str) -> Action | None:
-    """What the code needs before the idea may move on: a file, a fix, or a reading."""
-    st = code_state(idea, plan, store, strategies_dir)
-    if st.missing:
-        return Action("quant", "write_strategy", ("spec.json", "plan.json"), ())
-    if st.unchecked:                    # run before it is read: a leak is not a matter of opinion
+    st = loop_state(idea, spec, store, file_hash=file_hash)
+    phase = st.phase
+    if phase == "write_variant":
+        return Action("quant", "write_variant",
+                      ("spec.json", "proposal.json") if st.iteration else ("spec.json",), ())
+    if phase == "check_lookahead":      # run before it is read: a leak is not a matter of opinion
         return Action("driver", "check_lookahead", ("strategy", "data_report.json"),
-                      ("lookahead.json",))
-    if st.leaky:
-        return Action("quant", "fix_strategy", ("lookahead.json",), ())
-    if st.objected:
-        return Action("quant", "fix_strategy", ("code_review.json",), ())
-    if st.pending:
-        return Action("validator", "review_code", ("spec.json", "strategy"),
-                      ("code_review.json",))
-    return None
+                      ("reviews.jsonl",))
+    if phase == "fix_variant":
+        return Action("quant", "fix_variant", ("reviews.jsonl",), ())
+    if phase == "review_code":
+        return Action("validator", "review_code", ("spec.json", "strategy"), ("reviews.jsonl",))
+    if idea.status == "quantified":
+        return Action("quant", "mark_coded", (), ())
+    if idea.status == "coded":
+        return Action("quant", "mark_testing", (), ())
+    if phase == "run_and_measure":
+        if not fetched(store.root, idea.id):    # warm the data before a run waits on it
+            return Action("driver", "fetch_data", ("spec.json",), ("data_report.json",))
+        return Action("driver", "run_and_measure", ("strategy",), ("measurements.json",))
+    if phase == "reflect_iteration":
+        return Action("quant", "reflect_iteration", ("measurements.json",), ("proposal.json",))
+    if phase == "review_iteration":
+        return Action("validator", "review_iteration", ("measurements.json", "proposal.json"),
+                      ("validation.json",))
+    verdict = store.read(idea.id, "validation").verdict       # phase done
+    if verdict == "reject":
+        return Action("driver", "reject_idea", ("validation.json",), ())
+    return Action("driver", "unlock_holdout", ("validation.json",), ("holdout.json",))
 
 
 def _forward_declined(approvals: Any, idea_id: str) -> bool:
@@ -76,9 +94,7 @@ def next_action(idea: Any, store: Any, *, ran_variants: set[str] | None = None,
     """The next step for ``idea``, or None when nothing is waiting on any role."""
     s = idea.status
     spec = store.read(idea.id, "spec")
-    plan = store.read(idea.id, "plan")
     lessons = store.read(idea.id, "lessons")
-    validation = store.read(idea.id, "validation")
 
     if s in ("raw", "literature_done"):
         if spec is None or validate_spec(spec):
@@ -97,46 +113,15 @@ def next_action(idea: Any, store: Any, *, ran_variants: set[str] | None = None,
         if report["verdict"] == "spec_mismatch":
             return Action("researcher", "write_spec", ("data_report.json",), ("spec.json",))
         return Action("researcher", "mark_quantified", ("spec.json",), ())
-    if s in ("quantified", "coded"):
-        if plan is None or _sent_back(plan):
-            return Action("quant", "write_plan", ("spec.json",), ("plan.json",))
-        if not _locked(plan):
-            return Action("validator", "review_plan", ("plan.json",), ("plan.json",))
-        if s == "quantified" and not idea.strategy:
-            return Action("quant", "write_strategy", ("spec.json", "plan.json"), ())
-        review = _code_action(idea, plan, store, strategies_dir)
-        if review is not None:                           # code is read before it is trusted
-            return review
-        if s == "quantified":
-            return Action("quant", "mark_coded", (), ())
-        return Action("quant", "mark_testing", ("plan.json",), ())
+    if s in ("quantified", "coded", "testing"):
+        if spec is None:
+            return Action("researcher", "write_spec", (), ("spec.json",))
+        return _loop_action(idea, spec, store, strategies_dir)
     if s == "needs_infra":
         exts = read_extensions(store.root, idea.id)
         if exts and exts[-1]["status"] == "merged":
             return Action("driver", "resume_from_infra", ("extension.json",), ())
         return Action("developer", "build_infra", (), ("extension.json",))
-    if s == "testing":
-        if plan is not None and _sent_back(plan):
-            return Action("quant", "write_plan", ("spec.json",), ("plan.json",))
-        if plan is not None and not _locked(plan):      # amended: reviewed again before any run
-            return Action("validator", "review_plan", ("plan.json",), ("plan.json",))
-        planned = [v.get("id") for v in plan.variants] if plan else []
-        unrun = [v for v in planned if v not in (ran_variants or set())]
-        verdict = validation.verdict if validation else ""
-        if verdict == "reject":
-            return Action("driver", "reject_idea", ("validation.json",), ())
-        if verdict == "ready_for_unlock":
-            return Action("driver", "unlock_holdout", ("validation.json",), ("holdout.json",))
-        review = _code_action(idea, plan, store, strategies_dir)
-        if review is not None and review.step != "write_strategy":   # edited or new since review
-            return review
-        if unrun and not fetched(store.root, idea.id):      # warm the data before an agent waits on it
-            return Action("driver", "fetch_data", ("spec.json",), ("data_report.json",))
-        if unrun:
-            return Action("quant", "run_variants", ("plan.json",), ("trials.json",))
-        if verdict == "continue":
-            return Action("quant", "amend_plan", ("validation.json",), ("plan.json",))
-        return Action("validator", "validate", ("trials.json",), ("validation.json",))
     if s == "awaiting_approval":
         return Action("owner", "answer_approval", (), ())
     if s in ("validated", "rejected"):

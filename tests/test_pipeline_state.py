@@ -17,7 +17,7 @@ from hermes.research.lessons_review import record_lessons_review
 from hermes.research.lookahead_check import LookaheadResult, record_lookahead
 from hermes.research.pipeline import Action, next_action, status_report
 from hermes.research.thesis import HEADINGS, Thesis, due, ensure_template, read_thesis
-from tests.artifact_helpers import good_plan, good_spec
+from tests.artifact_helpers import good_spec
 
 FAIL = {"kind": "no_edge", "assumption": "x"}
 
@@ -133,61 +133,95 @@ def test_a_book_idea_with_a_spec_but_no_link_needs_a_source_before_it_is_quantif
     assert _act(book.get(idea.id), store) == ("validator", "review_spec")
 
 
-def test_a_quantified_idea_walks_plan_review_strategy_and_coding(book, store, tmp_path):
+def _checked_and_read(store, idea, tmp_path, name="s", *, iteration=0):
+    record_lookahead(store.root, idea.id, name, tmp_path / f"{name}.py", LookaheadResult("passed"),
+                     iteration=iteration)
+    record_review(store, idea.id, name, tmp_path, approved=True, objections=[], reviewer="v",
+                  role="validator", iteration=iteration)
+
+
+def test_a_quantified_idea_walks_write_check_read_and_coding(book, store, tmp_path):
     idea = _at(book, "quantified")
-    assert _act(idea, store) == ("quant", "write_plan")
-    store.write(idea.id, "plan", good_plan(), role="quant")
-    assert _act(idea, store) == ("validator", "review_plan")
-    store.approve_plan(idea.id, reviewer="v", role="validator")
-    assert _act(idea, store) == ("quant", "write_strategy")
+    store.write(idea.id, "spec", good_spec(), role="researcher")
+    assert _act(idea, store) == ("quant", "write_variant")          # the idea names no strategy
     idea = _at(book, "quantified", strategy="s")
-    store.write(idea.id, "plan", good_plan(), role="quant")
-    store.approve_plan(idea.id, reviewer="v", role="validator")
-    assert _act(idea, store, strategies_dir=tmp_path) == ("quant", "write_strategy")   # no file
+    store.write(idea.id, "spec", good_spec(), role="researcher")
+    assert _act(idea, store, strategies_dir=tmp_path) == ("quant", "write_variant")   # no file
     (tmp_path / "s.py").write_text("# strategy\n")
     assert _act(idea, store, strategies_dir=tmp_path) == ("driver", "check_lookahead")
     record_lookahead(store.root, idea.id, "s", tmp_path / "s.py",
                      LookaheadResult("failed", first_difference="d", reason="r"))
-    assert _act(idea, store, strategies_dir=tmp_path) == ("quant", "fix_strategy")   # leaky
+    assert _act(idea, store, strategies_dir=tmp_path) == ("quant", "fix_variant")   # leaky
     (tmp_path / "s.py").write_text("# strategy, fixed\n")
     assert _act(idea, store, strategies_dir=tmp_path) == ("driver", "check_lookahead")
     record_lookahead(store.root, idea.id, "s", tmp_path / "s.py", LookaheadResult("passed"))
     assert _act(idea, store, strategies_dir=tmp_path) == ("validator", "review_code")
+    record_review(store, idea.id, "s", tmp_path, approved=False, objections=["x"], reviewer="v",
+                  role="validator")
+    assert _act(idea, store, strategies_dir=tmp_path) == ("quant", "fix_variant")   # objected
+    (tmp_path / "s.py").write_text("# strategy, fixed again\n")
+    record_lookahead(store.root, idea.id, "s", tmp_path / "s.py", LookaheadResult("passed"))
     record_review(store, idea.id, "s", tmp_path, approved=True, objections=[], reviewer="v",
                   role="validator")
     assert _act(idea, store, strategies_dir=tmp_path) == ("quant", "mark_coded")
 
 
-def test_a_coded_idea_with_a_locked_plan_is_ready_to_start_testing(book, store):
-    idea = _at(book, "coded")
-    assert _act(idea, store) == ("quant", "write_plan")
-    store.write(idea.id, "plan", good_plan(), role="quant")
-    store.approve_plan(idea.id, reviewer="v", role="validator")
-    assert _act(idea, store) == ("quant", "mark_testing")
+def test_a_coded_idea_with_a_read_variant_is_ready_to_start_testing(book, store, tmp_path):
+    idea = _at(book, "coded", strategy="s")
+    store.write(idea.id, "spec", good_spec(), role="researcher")
+    (tmp_path / "s.py").write_text("# strategy\n")
+    _checked_and_read(store, idea, tmp_path)
+    assert _act(idea, store, strategies_dir=tmp_path) == ("quant", "mark_testing")
 
 
-def test_testing_runs_the_unrun_variants_then_asks_the_validator(book, store):
-    idea = _at(book, "testing")
-    store.write(idea.id, "plan", good_plan(), role="quant")
-    store.approve_plan(idea.id, reviewer="v", role="validator")
-    assert _act(idea, store) == ("driver", "fetch_data")           # the data is warmed first
+def test_testing_runs_and_measures_then_the_quant_reflects_then_the_validator_rules(
+        book, store, tmp_path):
+    from hermes.research.artifacts import Measurements, Proposal
+
+    idea = _at(book, "testing", strategy="s")
+    store.write(idea.id, "spec", good_spec(), role="researcher")
+    (tmp_path / "s.py").write_text("# strategy\n")
+    _checked_and_read(store, idea, tmp_path)
+    assert _act(idea, store, strategies_dir=tmp_path) == ("driver", "fetch_data")   # warmed first
     _report(store, idea)
-    assert _act(idea, store) == ("quant", "run_variants")
-    assert _act(idea, store, ran_variants={"v0", "v1"}) == ("quant", "run_variants")
-    assert _act(idea, store, ran_variants={"v0", "v1", "v2"}) == ("validator", "validate")
+    assert _act(idea, store, strategies_dir=tmp_path) == ("driver", "run_and_measure")
+    store.write_mechanical(idea.id, Validation(recommendation="continue"), role="validator")
+    store.write(idea.id, "measurements", Measurements(iteration=0), role="driver")
+    assert _act(idea, store, strategies_dir=tmp_path) == ("quant", "reflect_iteration")
+    store.write(idea.id, "proposal", Proposal(iteration=1, recommendation="stop", reading="x"),
+                role="quant")
+    assert _act(idea, store, strategies_dir=tmp_path) == ("validator", "review_iteration")
+
+
+def test_a_computed_reject_goes_straight_to_the_validator(book, store, tmp_path):
+    from hermes.research.artifacts import Measurements
+
+    idea = _at(book, "testing", strategy="s")
+    store.write(idea.id, "spec", good_spec(), role="researcher")
+    (tmp_path / "s.py").write_text("# strategy\n")
+    _checked_and_read(store, idea, tmp_path)
+    _report(store, idea)
+    store.write_mechanical(idea.id, Validation(recommendation="reject"), role="validator")
+    store.write(idea.id, "measurements", Measurements(iteration=0), role="driver")
+    assert _act(idea, store, strategies_dir=tmp_path) == ("validator", "review_iteration")
 
 
 @pytest.mark.parametrize("verdict,expected", [
     ("reject", ("driver", "reject_idea")),
-    ("continue", ("quant", "amend_plan")),
     ("ready_for_unlock", ("driver", "unlock_holdout")),
 ])
-def test_the_validators_verdict_decides_what_follows(book, store, verdict, expected):
-    idea = _at(book, "testing")
-    store.write(idea.id, "plan", good_plan(), role="quant")
-    store.approve_plan(idea.id, reviewer="v", role="validator")
-    store.write(idea.id, "validation", Validation(verdict=verdict), role="validator")
-    assert _act(idea, store, ran_variants={"v0", "v1", "v2"}) == expected
+def test_the_validators_verdict_decides_what_follows(book, store, tmp_path, verdict, expected):
+    from hermes.research.artifacts import Measurements
+
+    idea = _at(book, "testing", strategy="s")
+    store.write(idea.id, "spec", good_spec(), role="researcher")
+    (tmp_path / "s.py").write_text("# strategy\n")
+    _checked_and_read(store, idea, tmp_path)
+    _report(store, idea)
+    store.write_mechanical(idea.id, Validation(recommendation="ready_for_unlock",
+                                               verdict=verdict), role="validator")
+    store.write(idea.id, "measurements", Measurements(iteration=0), role="driver")
+    assert _act(idea, store, strategies_dir=tmp_path) == expected
 
 
 def _children_done(store, idea_id):
