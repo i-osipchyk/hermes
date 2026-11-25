@@ -31,6 +31,8 @@ _TABLE: dict[tuple[str, str], InboxSpec] = {
     ("validator", "review_lessons"): InboxSpec("lessons_review.json", "lessons_review"),
     ("validator", "review_code"): InboxSpec("code_review.json", "code_review"),
     ("validator", "validate"): InboxSpec("validation.json", "validation"),
+    ("quant", "reflect_iteration"): InboxSpec("proposal.json", "proposal"),
+    ("validator", "review_iteration"): InboxSpec("iteration_review.json", "iteration_review"),
 }
 UNGATED_ROLES = ("developer",)       # works in its own worktree
 ROLES = ("researcher", "quant", "validator", "developer", "mechanical")
@@ -208,6 +210,74 @@ def _validation(idea_id: str, data: dict, role: str, step: str, c: Context) -> l
     return validate_validation(art) or _write(c, idea_id, "validation", art, role)
 
 
+def _proposal(idea_id: str, data: dict, role: str, step: str, c: Context) -> list[str]:
+    """The Quant's recommendation for the next variant, checked against the spec and the axes
+    already spent. ``iteration`` must be the next one."""
+    from .artifacts import artifact_from_dict, validate_proposal
+    from .loop import axes_used, current_iteration, loop_variants
+    from .reviews import open_log
+
+    art = artifact_from_dict("proposal", data)
+    spec = c.store.read(idea_id, "spec")
+    if spec is None:
+        return ["there is no spec.json: the axes a variant may change are declared there"]
+    log = open_log(c.store.root, idea_id)
+    nxt = current_iteration(log) + 1
+    if art.iteration != nxt:
+        return [f"the next variant is v{nxt}: iteration must be {nxt}, not {art.iteration}"]
+    taken = {c.book.get(idea_id).strategy, *loop_variants(c.store, idea_id)}
+    return validate_proposal(art, spec, axes_used(log), used_names=taken) \
+        or _write(c, idea_id, "proposal", art, role)
+
+
+def _iteration_review(idea_id: str, data: dict, role: str, step: str, c: Context) -> list[str]:
+    """``{verdict, rationale, override_reason, failure, objections}``: the Validator's ruling on
+    the numbers of the last variant. ``continue`` is also the approval of the Quant's proposal,
+    which Hermes records (axis and variant included) in the review log; it is refused when there
+    is no proposal to approve, the Quant said stop, or no open axis has capacity left."""
+    from dataclasses import replace
+
+    from .artifacts import validate_proposal, validate_validation
+    from .loop import axes_used, capacity_left, current_iteration, loop_variants, record_proposal
+    from .reviews import open_log
+
+    current = c.store.read(idea_id, "validation")
+    if current is None:
+        return ["there is no validation.json: run_and_measure fills the computed half first"]
+    art = replace(current, verdict=str(data.get("verdict") or ""),
+                  rationale=str(data.get("rationale") or ""),
+                  override_reason=str(data.get("override_reason") or ""),
+                  failure=data.get("failure") or None,
+                  objections=list(data.get("objections") or []))
+    problems = validate_validation(art) or c.store.check_validation(idea_id, art)
+    if problems:
+        return problems
+    proposal = None
+    if art.verdict == "continue":
+        log, spec = open_log(c.store.root, idea_id), c.store.read(idea_id, "spec")
+        used, nxt = axes_used(log), current_iteration(log) + 1
+        if capacity_left(spec, used) == 0:
+            return ["no open axis has capacity left, so there is no next variant to approve: "
+                    "rule reject or ready_for_unlock"]
+        proposal = c.store.read(idea_id, "proposal")
+        if proposal is None or proposal.iteration != nxt:
+            return [f"there is no proposal for v{nxt} to approve: continue means approving the "
+                    "Quant's proposal"]
+        if proposal.recommendation != "propose":
+            return ["the Quant recommended stop, so there is no variant to approve: rule reject "
+                    "or ready_for_unlock"]
+        taken = {c.book.get(idea_id).strategy, *loop_variants(c.store, idea_id)}
+        problems = validate_proposal(proposal, spec, used, used_names=taken)
+        if problems:
+            return [f"the proposal cannot be approved: {p}" for p in problems]
+    problems = _write(c, idea_id, "validation", art, role)
+    if problems or proposal is None:
+        return problems
+    record_proposal(c.store, idea_id, proposal, reviewer=str(data.get("reviewer") or role),
+                    rationale=art.rationale)
+    return []
+
+
 def _write(c: Context, idea_id: str, name: str, art: Any, role: str) -> list[str]:
     """The store's own refusals (a locked plan, a looser verdict, a foreign artifact) are
     problems for the agent to fix, not crashes."""
@@ -221,7 +291,8 @@ def _write(c: Context, idea_id: str, name: str, art: Any, role: str) -> list[str
 _HANDLERS = {"spec": _spec, "plan": _plan, "plan_review": _plan_review,
              "spec_review": _spec_review, "lessons_review": _lessons_review,
              "code_review": _code_review, "lessons": _lessons,
-             "validation": _validation}
+             "validation": _validation, "proposal": _proposal,
+             "iteration_review": _iteration_review}
 
 
 def commit(role: str, step: str, idea_id: str, file_path: Path | str, *, ctx: Context) -> list[str]:

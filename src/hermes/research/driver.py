@@ -619,6 +619,8 @@ class Driver:
                     self.store.seal(idea_id, "plan")
                 if step == "validate":
                     self.store.seal(idea_id, "validation")
+                if step == "review_iteration" and self.loop_state(idea_id).phase == "done":
+                    self.store.seal(idea_id, "validation")
                 if approval is not None:
                     return {"step": step, "role": role, "outcome": "parked",
                             "approval": approval.id,
@@ -802,6 +804,19 @@ class Driver:
         if step == "validate":
             v = s.read(idea_id, "validation")
             return ["validation.json was not written"] if v is None else validate_validation(v)
+        if step == "reflect_iteration":
+            n = self.loop_state(idea_id).iteration
+            p = s.read(idea_id, "proposal")
+            if p is None or p.iteration != n + 1:
+                return [f"proposal.json for v{n + 1} was not written (an inbox file "
+                        "`proposal.json`; `hermes pipeline schema proposal` prints the shape)"]
+            return []
+        if step == "review_iteration":
+            if self.loop_state(idea_id).phase == "review_iteration":
+                return ["no ruling was recorded: write the inbox file `iteration_review.json` "
+                        "(`hermes pipeline schema iteration_review`); a `continue` needs the "
+                        "Quant's proposal to approve"]
+            return []
         if step == "amend_plan":
             plan = s.read(idea_id, "plan")
             if plan is None or self._locked(idea_id):
@@ -882,7 +897,10 @@ class Driver:
         if problems:
             parts += ["", "The previous attempt failed verification. Fix exactly this:"]
             parts += [f"- {p}" for p in problems]
-        parts += ["", render_context(self.context(idea_id))]
+        context = self.context(idea_id)
+        if role == "quant" and step == "reflect_iteration":
+            context.pop("validation", None)   # the Quant proposes from the numbers, not the verdict
+        parts += ["", render_context(context)]
         return "\n".join(parts)
 
     # --- the variant loop: run and measure -----------------------------------------------

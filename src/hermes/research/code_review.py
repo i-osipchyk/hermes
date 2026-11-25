@@ -100,7 +100,7 @@ def read_reviews(ideas_dir: Path | str, idea_id: str) -> list[dict]:
     at, iteration}``."""
     from .reviews import open_log
 
-    return [{"strategy": e["strategy"], "hash": e["subject"], "approved": e["verdict"] == "approved",
+    return [{"strategy": e.get("strategy"), "hash": e["subject"], "approved": e["verdict"] == "approved",
              "objections": e["objections"], "reviewer": e["reviewer"], "at": e["at"],
              "iteration": e["iteration"]}
             for e in open_log(ideas_dir, idea_id).entries("code")]

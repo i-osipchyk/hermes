@@ -170,9 +170,10 @@ def read_lookahead(ideas_dir: Path | str, idea_id: str) -> list[dict]:
     at}``."""
     from .reviews import open_log
 
-    return [{"strategy": e["strategy"], "hash": e["subject"], "status": e["status"],
-             "cuts": e["cuts"], "first_difference": e["first_difference"],
-             "reason": e["reason"], "at": e["at"]}
+    return [{"strategy": e.get("strategy"), "hash": e["subject"],
+             "status": e.get("status", "failed" if e["verdict"] == "objected" else "passed"),
+             "cuts": e.get("cuts", []), "first_difference": e.get("first_difference"),
+             "reason": e.get("reason", ""), "at": e["at"]}
             for e in open_log(ideas_dir, idea_id).entries("lookahead")]
 
 

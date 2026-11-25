@@ -1868,7 +1868,8 @@ def build_parser() -> argparse.ArgumentParser:
         if name == "schema":
             q.add_argument("artifact", choices=["spec", "plan", "validation", "lessons",
                                                 "plan_review", "spec_review",
-                                                "lessons_review", "code_review"])
+                                                "lessons_review", "code_review", "proposal",
+                                                "iteration_review"])
         if name == "data-check":
             q.add_argument("--probe", action="store_true",
                            help="fetch a week of bars from each reachable source to confirm")

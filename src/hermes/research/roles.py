@@ -39,6 +39,7 @@ STEP_ROLE = {
     "review_code": "validator", "review_spec": "validator",
     "review_lessons": "validator", "fix_strategy": "quant",
     "build_infra": "developer",
+    "reflect_iteration": "quant", "review_iteration": "validator",
 }
 # What a stopped-by-the-subscription message looks like. Observed live (2026-11-17): the run
 # printed "You've hit your 5-hour limit · resets 9:10pm (Europe/Paris)" as an error result. Detection

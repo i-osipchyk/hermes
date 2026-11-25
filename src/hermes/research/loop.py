@@ -69,6 +69,11 @@ def approved_proposals(log: ReviewLog) -> list[dict]:
     return [e for e in log.entries(PROPOSAL) if e["verdict"] == "approved"]
 
 
+def current_iteration(log: ReviewLog) -> int:
+    """The variant being worked on: the number of the last approved proposal (0 before any)."""
+    return max((e["iteration"] for e in approved_proposals(log)), default=0)
+
+
 def axes_used(log: ReviewLog) -> dict[str, int]:
     return dict(Counter(e["axis"] for e in approved_proposals(log)))
 
@@ -89,7 +94,7 @@ def loop_state(idea: Any, spec: Any, store: Any, *,
     stands, or None when there is no such file (the caller owns where files live)."""
     log = ReviewLog(store.root, idea.id)
     approved = approved_proposals(log)
-    n = max((e["iteration"] for e in approved), default=0)
+    n = current_iteration(log)
     used = axes_used(log)
     left = capacity_left(spec, used)
     name = (idea.strategy or "") if n == 0 else next(

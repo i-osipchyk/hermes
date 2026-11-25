@@ -115,6 +115,17 @@ _JSON: dict[str, str] = {
   }
 }
 ''',
+    "iteration_review": '''\
+{
+  "verdict": "continue",
+  "rationale": "your reading of the numbers, then of the Quant's proposal, in a few sentences",
+  "override_reason": "",
+  "objections": [
+    "what the next variant should answer (optional)"
+  ],
+  "failure": null
+}
+''',
     "lessons": '''\
 {
   "outcome": "what happened, in a sentence the next iteration can use",

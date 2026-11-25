@@ -342,6 +342,15 @@ class ArtifactStore:
         os.replace(path, dest)
         return dest
 
+    def check_validation(self, idea_id: str, new: Validation) -> list[str]:
+        """The reasons a verdict would be refused (looser than the computed recommendation, an
+        override with no reason), without writing it."""
+        try:
+            self._guard_validation(idea_id, new)
+        except ValueError as e:
+            return [str(e)]
+        return []
+
     def _guard_validation(self, idea_id: str, new: Validation) -> Validation:
         """The computed fields are not the agent's to change, and the verdict may only be
         as cautious as the recommendation or more."""

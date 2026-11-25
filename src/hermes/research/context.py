@@ -125,7 +125,34 @@ def build_context(idea_id: str, *, book: Any, store: Any, ledger: Any, registry:
     }
     if diff_section is not None:
         ctx["variant_diff"] = diff_section
+    measurements = store.read(idea.id, "measurements")
+    if measurements is not None:
+        ctx["measurements"] = asdict(measurements)
+        ctx["loop"] = _loop_section(idea, spec, store, runs)
+        proposal = store.read(idea.id, "proposal")
+        if proposal is not None and proposal.iteration == ctx["loop"]["iteration"] + 1:
+            ctx["proposal"] = asdict(proposal)
     return ctx
+
+
+def _loop_section(idea: Any, spec: Any, store: Any, runs: list) -> dict:
+    """The variant loop so far: each variant, the axis it spent and what its runs showed, and what
+    the open axes can still take."""
+    from .loop import approved_proposals, axes_used, capacity_left, current_iteration
+    from .reviews import ReviewLog
+
+    log = ReviewLog(store.root, idea.id)
+    used = axes_used(log)
+    rows = [{"id": "v0", "strategy": idea.strategy, "axis": "baseline",
+             "change": "the rule as specified"}]
+    rows += [{"id": f"v{e['iteration']}", "strategy": e["variant_name"], "axis": e["axis"],
+              "change": e.get("change", "")} for e in approved_proposals(log)]
+    for row in rows:
+        row["runs"] = [{"key": e.key, "kind": e.meta.kind, "note": e.meta.note}
+                       for e in runs if e.meta.variant == row["id"]]
+    open_axes = [str(a.get("axis")) for a in (spec.axes if spec else [])]
+    return {"iteration": current_iteration(log), "variants": rows, "axes_used": used,
+            "open_axes": open_axes, "capacity_left": capacity_left(spec, used) if spec else 0}
 
 
 def render_context(ctx: dict, max_chars: int = 12_000) -> str:
