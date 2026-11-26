@@ -122,6 +122,11 @@ def build_context(idea_id: str, *, book: Any, store: Any, ledger: Any, registry:
         proposal = store.read(idea.id, "proposal")
         if proposal is not None and proposal.iteration == ctx["loop"]["iteration"] + 1:
             ctx["proposal"] = asdict(proposal)
+        from .loop import proposal_objections
+        sent = proposal_objections(ReviewLog(store.root, idea.id), ctx["loop"]["iteration"] + 1)
+        if sent:        # the Validator sent the proposal for the next variant back
+            ctx["proposal_reviews"] = [{"round": e["round"], "objections": e["objections"]}
+                                       for e in sent]
     return ctx
 
 

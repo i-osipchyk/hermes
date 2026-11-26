@@ -1,0 +1,81 @@
+{
+  "verdict": "reject",
+  "recommendation": "reject",
+  "recommendation_reason": "no cluster has a positive Sharpe (best -0.71); DSR 0.034653973935927174 (need >= 0.9); null p 0.681592039800995 (need < 0.05)",
+  "candidate_run": "3ee8988a9ccf12a3",
+  "rationale": "Every scored run loses money on both instruments over 2018-02 to the holdout (about 6.3 years, 1554 sessions, well above the plan's 250-trade floor). Baseline net Sharpe is -1.15 on US500 and -0.67 on NAS100, profit factors 0.80 and 0.89, win rates 46% and 48%, where the spec expected a little above 50%. v1 (high-|morning| filter) does not rescue it: -1.18 on US500 and -0.71 on NAS100. v3 (1h hold) is -0.89 and -0.20, still negative. The candidate (v1 NAS100) has DSR 0.03 and a null p of 0.68: it is indistinguishable from the same trades at a random time. The spec's falsifier is met on its first two clauses: the mean per-trade net return is <= 0 on both instruments, so the sign-flip and random-sign clauses are moot. My verdict matches the computed recommendation. Gross return was not split out (costs axis not run), but a spread of 0.4-1.0 pt (about 0.5-0.7 bp) is too small to explain Sharpe of -0.7 to -1.2 over roughly 1500 trades. So I read this as no edge in this period on these CFDs, not as cost-killed. hermes analyze 3ee8988a9ccf12a3 --axes costs would confirm it. Bookkeeping: run 294d418dd8313a9a is a malformed v1 US500 run (start 2026-01-01 after end 2024-05-30, 0 trades). It counts as its own cluster, so n_eff is 4 instead of 3. That makes the deflation more conservative, so it does not change the verdict.",
+  "override_reason": "",
+  "failure": {
+    "kind": "no_edge",
+    "assumption": "the sign of the previous-close-to-10:00 ET return predicts the sign of the 15:30-16:00 ET return on US500/NAS100 (Gao et al. 2018 market intraday momentum), with a positive mean per trade larger than the spread",
+    "detail": "In-sample 2018-02-27..2024-05-30/31, pepperstone 5m. Baseline 1554 trades per instrument: US500 Sharpe -1.15 PF 0.80 WR 45.6%, NAS100 Sharpe -0.67 PF 0.89 WR 48.3%. v1 regime filter (769/761 trades): NAS100 -0.71, US500 -1.18, so the filtered subset is no better than the baseline. v3 1h hold: US500 -0.89, NAS100 -0.20. Candidate DSR 0.035 (n_eff 4), null p 0.68. The effect the papers found mostly before 2013 does not show up after costs on these CFDs in 2018-2024. Gross vs net was not split (costs axis not run), but the spread is too small to account for the losses."
+  },
+  "tier": "deployable",
+  "n_eff": 4.0,
+  "dsr": 0.034653973935927174,
+  "null_p": 0.681592039800995,
+  "holdout_state": "locked",
+  "axes": {
+    "validation": {
+      "run": "3ee8988a9ccf12a3",
+      "ran": true,
+      "note": "probabilistic Sharpe 9% \u2014 P(SR>0) below 95%; deflated Sharpe 9% once the search is accounted for",
+      "error": null
+    },
+    "deflation": {
+      "run": "3ee8988a9ccf12a3",
+      "ran": true,
+      "note": "deflated Sharpe 3% vs probabilistic 9% after 4 effective trials (4 own)",
+      "error": null
+    },
+    "null": {
+      "run": "3ee8988a9ccf12a3",
+      "ran": true,
+      "note": "observed Sharpe -0.7134 vs null p5/p50/p95 -1.2322/-0.4667/0.2261 over 200 shifts, p=0.682 \u2014 indistinguishable from the same trades at a random time",
+      "error": null
+    }
+  },
+  "not_measured": [
+    {
+      "axis": "trades",
+      "command": "hermes analyze 3ee8988a9ccf12a3 --axes trades"
+    },
+    {
+      "axis": "costs",
+      "command": "hermes analyze 3ee8988a9ccf12a3 --axes costs"
+    },
+    {
+      "axis": "params",
+      "command": "hermes analyze 3ee8988a9ccf12a3 --axes params"
+    },
+    {
+      "axis": "oos",
+      "command": "hermes analyze 3ee8988a9ccf12a3 --axes oos"
+    },
+    {
+      "axis": "regime",
+      "command": "hermes analyze 3ee8988a9ccf12a3 --axes regime"
+    },
+    {
+      "axis": "gate",
+      "command": "hermes analyze 3ee8988a9ccf12a3 --axes gate"
+    },
+    {
+      "axis": "walkforward",
+      "command": "hermes analyze 3ee8988a9ccf12a3 --axes walkforward"
+    },
+    {
+      "axis": "baseline",
+      "command": "hermes analyze 3ee8988a9ccf12a3 --axes baseline"
+    }
+  ],
+  "objections": [],
+  "read_not_declared": [],
+  "plan_check": {
+    "planned_not_run": [],
+    "ran_without_trades": [],
+    "run_not_planned": [],
+    "variants_sharing_a_cluster": []
+  },
+  "schema_version": 1
+}

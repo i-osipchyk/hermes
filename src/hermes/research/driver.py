@@ -107,6 +107,14 @@ def role_env(role: str, idea: str | None = None) -> Iterator[None]:
                 os.environ[k] = v
 
 
+def _machine_failure(e: BaseException) -> bool:
+    """The network or the disk failed, not the strategy: a Quant cannot fix it, so it is no
+    ``run_error`` (a missing file the strategy itself opens still is one)."""
+    import errno
+    return isinstance(e, ConnectionError | TimeoutError) or (
+        isinstance(e, OSError) and e.errno in (errno.ENOSPC, errno.EDQUOT, errno.EIO, errno.EROFS))
+
+
 @dataclass
 class DriverConfig:
     ideas_file: Path = Path("research/ideas.json")
@@ -762,12 +770,15 @@ class Driver:
         if step == "fix_variant":
             return self._variant_problems(idea_id, fixing=True)
         if step == "reflect_iteration":
-            n = self.loop_state(idea_id).iteration
+            st = self.loop_state(idea_id)
+            if st.phase != "reflect_iteration":
+                return []
             p = s.read(idea_id, "proposal")
-            if p is None or p.iteration != n + 1:
-                return [f"proposal.json for v{n + 1} was not written (an inbox file "
-                        "`proposal.json`; `hermes pipeline schema proposal` prints the shape)"]
-            return []
+            if p is not None and p.iteration == st.iteration + 1:
+                return ["proposal.json is unchanged since the Validator sent it back: change "
+                        "the proposal to answer `proposal_reviews` in your context"]
+            return [f"proposal.json for v{st.iteration + 1} was not written (an inbox file "
+                    "`proposal.json`; `hermes pipeline schema proposal` prints the shape)"]
         if step == "review_iteration":
             if self.loop_state(idea_id).phase == "review_iteration":
                 return ["no ruling was recorded: write the inbox file `iteration_review.json` "
@@ -899,6 +910,8 @@ class Driver:
                 return self._advisor_gate(idea_id, vid, model, str(e.code))
             return self._run_error(idea_id, st, file_hash, str(e.code))
         except Exception as e:  # noqa: BLE001 — the agent's strategy code: any crash is its fix
+            if _machine_failure(e):          # not the strategy's: the step stalls, nothing to fix
+                raise
             return self._run_error(idea_id, st, file_hash, f"{type(e).__name__}: {e}")
         if not payload.get("num_trades"):
             return self._run_error(idea_id, st, file_hash, (

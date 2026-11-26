@@ -1,0 +1,25 @@
+{
+  "rows": [
+    {
+      "instrument": "US500",
+      "timeframe": "5m",
+      "source": "pepperstone",
+      "seconds": 131.5,
+      "holdout_start": "2024-05-30T00:00:00+00:00",
+      "bars": 860868,
+      "first": "2014-07-20T22:00:00+00:00",
+      "last": "2026-11-17T00:00:00+00:00"
+    },
+    {
+      "instrument": "NAS100",
+      "timeframe": "5m",
+      "source": "pepperstone",
+      "seconds": 870.5,
+      "holdout_start": "2024-05-31T00:00:00+00:00",
+      "bars": 862835,
+      "first": "2014-07-27T22:00:00+00:00",
+      "last": "2026-11-17T00:00:00+00:00"
+    }
+  ],
+  "at": "2026-11-17T20:37:15.761047+00:00"
+}

@@ -1,0 +1,52 @@
+{
+  "reviews": [
+    {
+      "strategy": "us_index_close_momentum",
+      "hash": "408b8b8cd32e5604",
+      "approved": false,
+      "objections": [
+        "strategies/us_index_close_momentum/us_index_close_momentum.py:124-125 \u2014 the discovery contract says to omit start/end, and the locked plan's data precondition puts the in-sample window at every session before the holdout. The code hard-codes start=2018-01-01 and end=2024-01-01. That throws away every in-sample session after 2023. If an instrument's holdout starts before 2024 (likely for NAS100, whose history may begin later), HoldoutSource raises HoldoutViolation instead of stopping at the holdout. Drop both defaults so a run with no --end stops at the holdout start (ADR-0012).",
+        "us_index_close_momentum.py:98-101 \u2014 the spec says to be flat at the 16:00 ET close every day. The code closes only on a bar whose open is exactly 15:55 NY. If that bar is missing, the trade is held overnight through the CFD daily break, and the next day's entry is blocked by open_trades(). Flatten on the first bar at or after 15:55 NY, or on a new day / the first bar after the decision day, whichever comes first.",
+        "us_index_close_momentum.py:69,90,101 \u2014 the spec says to compute the signal from the previous FULL session's 16:00 close, and to do nothing if either bar is missing. _prev_close is never invalidated. If the previous full session had no 15:55 bar, or there is a data gap of several days, it silently uses an older session's close and still trades. Store the date with _prev_close and trade only if that date is the latest full XNYS session before today (from _XNYS / _session_close_min).",
+        "us_index_close_momentum.py:12,46 \u2014 the spec says to skip days with no bar starting at 15:30 ET. The code instead skips days with no 15:25 bar. When the 15:30 bar is missing, the market order fills at the next bar that exists (15:35 or later), which is a different trade from the spec's. The spec's rule can't be checked at 15:25 without look-ahead. Either amend the spec to say 'no 15:25 bar' and document it, or close the trade at the next open if its entry fill time is not 15:30 NY and leave it out of the scored trades. The Quant should say which. Only a run can show how often this happens."
+      ],
+      "reviewer": "validator",
+      "at": "2026-11-17T18:28:27.817545+00:00"
+    },
+    {
+      "strategy": "us_index_close_momentum",
+      "hash": "01e55e9ce16353fb",
+      "approved": false,
+      "objections": [
+        "strategies/us_index_close_momentum/us_index_close_momentum.py:12-15 and :104-110 \u2014 the spec says days with no bar starting at 15:30 ET are skipped entirely. The code can't know at the 15:25 decision that the 15:30 bar is missing (there's no order expiry), so the order fills at the next open and line 110 closes it one bar later. That is the closest thing that doesn't look ahead, and I accept it. But the header (lines 13-14) and the comment at 105-106 say such trades are 'left out of the scored trades', and nothing in the file or the engine does that. They stay in the result with a full round-trip spread and 5 minutes of off-spec return. Make the comments true: say these stub trades stay in the trade list, identifiable by entry_time != 15:30 NY, and are not removed from metrics. Or actually exclude them. How often they occur can only be settled by running; report the count on each instrument with the first run."
+      ],
+      "reviewer": "validator",
+      "at": "2026-11-17T18:30:30.019215+00:00"
+    },
+    {
+      "strategy": "us_index_close_momentum",
+      "hash": "2493d683b39cd0c9",
+      "approved": true,
+      "objections": [],
+      "reviewer": "validator",
+      "at": "2026-11-17T18:31:53.552825+00:00"
+    },
+    {
+      "strategy": "us_index_close_momentum_v1_abs_filter",
+      "hash": "4bc0b94470876c43",
+      "approved": true,
+      "objections": [],
+      "reviewer": "validator",
+      "at": "2026-11-17T20:53:00.304410+00:00"
+    },
+    {
+      "strategy": "us_index_close_momentum_v3_hold_1h",
+      "hash": "67f6434fb9d2e9b9",
+      "approved": true,
+      "objections": [],
+      "reviewer": "validator",
+      "at": "2026-11-17T20:53:00.968810+00:00"
+    }
+  ],
+  "schema_version": 1
+}

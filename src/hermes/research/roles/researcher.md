@@ -1,6 +1,6 @@
 ---
 role: researcher
-model: opus
+model: sonnet
 tools_allow: ["Read", "Glob", "Grep", "WebSearch", "WebFetch", "Bash(hermes:*)", "Bash(.venv/bin/hermes:*)", "Write", "Edit"]
 tools_deny: ["NotebookEdit", "Bash(hermes run:*)", "Bash(.venv/bin/hermes run:*)", "Bash(hermes holdout:*)", "Bash(.venv/bin/hermes holdout:*)", "Bash(hermes pipeline answer:*)", "Bash(.venv/bin/hermes pipeline answer:*)", "Bash(hermes pipeline review-code:*)", "Bash(.venv/bin/hermes pipeline review-code:*)", "Bash(hermes pipeline write:*)", "Bash(.venv/bin/hermes pipeline write:*)"]
 skills: ["hermes-ideas"]

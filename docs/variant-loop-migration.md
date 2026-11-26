@@ -1,8 +1,7 @@
 # Variant loop — migration from the plan-based flow
 
 Status: **implemented** (2026-11-25), stages A to F; decision record in ADR-0020. The sections below
-are the plan it was built from; where the code differs, the ADR and the code win. The spec stage is done (see below); everything
-from stage A on is open. A new session reads this, then `docs/pipeline-design.md` § Research
+are the plan it was built from; where the code differs, the ADR and the code win. A new session reads this, then `docs/pipeline-design.md` § Research
 depth and the TO-BE diagram (https://claude.ai/artifact/Kw6xdRzAcNN96doWXodgk5, "TO-BE workflow",
 same style as the as-is "Hermes Pipeline Flow").
 
@@ -217,8 +216,8 @@ involved; a raising strategy leaves a `run_error` entry and no partial numbers.
 3. Context pack: each variant's results, axes used, the diff, the Quant's free diagnostics.
 4. Permissions: `fill_validation` writes `measurements.json` (Quant-readable) and keeps the verdict half in `validation.json` (decision 6).
 5. Role prompts: `quant.md` (reflect, propose one axis, what would count against it) and
-   `validator.md` (read the numbers before the proposal; the stop rule; only `continue` / `reject` /
-   `ready_for_unlock`, no sending a proposal back, decision 4).
+   `validator.md` (read the numbers before the proposal; the stop rule; `continue` / `reject` /
+   `ready_for_unlock`, and from 2026-11-26 `revise` to send a proposal back, decision 4).
 6. The skip rule lives in `loop_state` and is tested there.
 
 Done when: a scripted loop of two iterations ends in each of `reject`, `ready_for_unlock` and
@@ -256,9 +255,10 @@ Done when: `grep -ri "plan.json\|amend_plan\|approve_plan" src tests docs` finds
    `max_idea_tokens` budget still parks a runaway idea for approval.
 3. **Variant files:** `<family>/<idea_strategy>_v<n>.py`, declared in `proposal.json`. `v0` is the
    file the spec names (`strategy_path`).
-4. **The Validator cannot send a proposal back.** The verdicts stay `reject` / `continue` /
-   `ready_for_unlock`; there is no objected outcome for a proposal. (Revisit if proposals turn out
-   to need a revision round.)
+4. **The Validator can send a proposal back (changed 2026-11-26; first it could not).** `revise`,
+   with objections, records an objected `proposal` entry and spends no verdict or axis; the Quant
+   writes a changed proposal, at most `MAX_PROPOSAL_ROUNDS` (2) times per variant, then the
+   Validator approves it or ends the idea. `revise` is judged as permissive as `continue`.
 5. **Advisor approval is per variant, made by the driver.** The approval is the existing `advisor`
    kind in `ApprovalBook` (idea + model + a dollar ceiling, checked by `_check_advisor_gate`).
    Today the Quant estimates and parks it. In the loop `run_and_measure` does an advisor-off run

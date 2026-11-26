@@ -42,7 +42,10 @@ files go under `strategies/`; the hook refuses every other path.
   `variant_name` (`<strategy>_v<iteration>`) and `would_count_against` (the result that would make
   it a failure, stated before it runs), or `recommendation: "stop"` when the numbers and trades
   give no new diagnosis. Two variants with no out-of-sample gain and no new diagnosis behind them
-  means stop. You only recommend: the Validator rules, and a `continue` approves what you proposed.
+  means stop. You only recommend: the Validator rules, and a `continue` approves what you proposed. The
+  Validator may send the proposal back instead (twice at most per variant): `proposal_reviews` in
+  your context then holds the objections, and you write `inbox/proposal.json` again with the
+  change that answers them (the same `iteration`; a proposal that is unchanged is not accepted).
 - **A helper file** (a sibling base the variant loads) goes next to the variant (same folder).
   Queue it with `hermes pipeline submit-code <idea> --strategy <name>` (a refused trial queues it
   too) and **end the step**: the Validator reads it, then the variant runs. Do not wait or poll.

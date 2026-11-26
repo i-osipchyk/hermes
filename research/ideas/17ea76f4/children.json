@@ -1,0 +1,14 @@
+{
+  "spawned": [
+    {
+      "id": "8452010f",
+      "title": "Intraday momentum only on negative dealer-gamma days (US500)"
+    },
+    {
+      "id": "1d0b1ea2",
+      "title": "Last-half-hour reversal of the morning move on US index CFDs"
+    }
+  ],
+  "skipped": [],
+  "at": "2026-11-17T21:10:42.653330+00:00"
+}

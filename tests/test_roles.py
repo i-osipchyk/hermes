@@ -24,7 +24,7 @@ def test_every_role_definition_loads(role):
 
 def test_the_models_are_the_agreed_split():
     assert {r: load_role(r).model for r in ROLE_NAMES} == {
-        "researcher": "opus", "quant": "sonnet", "validator": "opus", "developer": "sonnet",
+        "researcher": "sonnet", "quant": "sonnet", "validator": "sonnet", "developer": "sonnet",
         "mechanical": "haiku"}
 
 
@@ -123,7 +123,7 @@ def test_the_command_sets_model_tools_system_prompt_and_session():
     runner = ClaudeCodeRunner()
     cmd = runner.command(load_role("validator"), "do it", "sid-1")
     assert cmd[:3] == ["claude", "-p", "do it"]
-    assert cmd[cmd.index("--model") + 1] == "opus"
+    assert cmd[cmd.index("--model") + 1] == "sonnet"
     assert "--output-format" in cmd and cmd[cmd.index("--session-id") + 1] == "sid-1"
     assert "--append-system-prompt" in cmd and "--allowedTools" in cmd
     assert cmd[cmd.index("--disallowedTools") + 1] == "NotebookEdit"

@@ -20,8 +20,19 @@
       "mean-reversion",
       "intraday"
     ],
+    "informed_by": [],
     "created_at": "2026-10-01T15:04:27.593031+00:00",
-    "updated_at": "2026-10-01T18:02:06.812208+00:00"
+    "updated_at": "2026-10-01T18:02:06.812208+00:00",
+    "schema_version": 2,
+    "parent": null,
+    "failure": null,
+    "links": [],
+    "resume_status": null,
+    "approval_id": null,
+    "priority": null,
+    "validation_basis": null,
+    "history": [],
+    "similar_to": []
   },
   {
     "id": "e411c67d",
@@ -45,8 +56,19 @@
       "mean-reversion",
       "intraday"
     ],
+    "informed_by": [],
     "created_at": "2026-10-01T15:04:27.714110+00:00",
-    "updated_at": "2026-10-01T18:31:41.857044+00:00"
+    "updated_at": "2026-10-01T18:31:41.857044+00:00",
+    "schema_version": 2,
+    "parent": null,
+    "failure": null,
+    "links": [],
+    "resume_status": null,
+    "approval_id": null,
+    "priority": null,
+    "validation_basis": null,
+    "history": [],
+    "similar_to": []
   },
   {
     "id": "0fac1d83",
@@ -63,8 +85,19 @@
       "mean-reversion",
       "swing"
     ],
+    "informed_by": [],
     "created_at": "2026-10-01T15:04:27.833206+00:00",
-    "updated_at": "2026-10-01T15:04:27.833206+00:00"
+    "updated_at": "2026-10-01T15:04:27.833206+00:00",
+    "schema_version": 2,
+    "parent": null,
+    "failure": null,
+    "links": [],
+    "resume_status": null,
+    "approval_id": null,
+    "priority": null,
+    "validation_basis": null,
+    "history": [],
+    "similar_to": []
   },
   {
     "id": "116ee823",
@@ -98,8 +131,19 @@
       "mean-reversion",
       "intraday"
     ],
+    "informed_by": [],
     "created_at": "2026-10-01T15:04:27.949000+00:00",
-    "updated_at": "2026-10-01T19:23:12.939786+00:00"
+    "updated_at": "2026-10-01T19:23:12.939786+00:00",
+    "schema_version": 2,
+    "parent": null,
+    "failure": null,
+    "links": [],
+    "resume_status": null,
+    "approval_id": null,
+    "priority": null,
+    "validation_basis": null,
+    "history": [],
+    "similar_to": []
   },
   {
     "id": "7336d426",
@@ -116,8 +160,19 @@
       "mean-reversion",
       "intraday"
     ],
+    "informed_by": [],
     "created_at": "2026-10-01T15:04:28.065762+00:00",
-    "updated_at": "2026-10-01T15:04:28.065762+00:00"
+    "updated_at": "2026-10-01T15:04:28.065762+00:00",
+    "schema_version": 2,
+    "parent": null,
+    "failure": null,
+    "links": [],
+    "resume_status": null,
+    "approval_id": null,
+    "priority": null,
+    "validation_basis": null,
+    "history": [],
+    "similar_to": []
   },
   {
     "id": "e116efd9",
@@ -130,8 +185,19 @@
     "run_keys": [],
     "verdict": "Effective-date-anchored version does not survive. Event study (research/sp500_reconstitution/sp500_reconstitution_event_study.py, 2005-26, 364 adds / 142 tradable deletions, excess vs SPY, net 2x10bp): long-adds [-5,-1] +102bp t=3.0 but median +33bp, trimmed-5% +18bp, top-10 events = 55% of sum, and era-unstable (2005-12 +238bp, 2013-19 -47bp, 2020-26 +137bp). Short-deletions [-5,-1] +206bp t=1.5, top-10 = 134% of sum, trimmed -43bp: tail-driven. Post-effective deletions rebound (long, not short). Unresolved: 2021-26 add revival is untestable without announcement dates (pre window may be look-ahead). Not run through hermes run/analyze: no tradable strategy was built. Evidence tier: exploratory.",
     "tags": [],
+    "informed_by": [],
     "created_at": "2026-10-08T14:14:37.626205+00:00",
-    "updated_at": "2026-10-08T14:19:33.617776+00:00"
+    "updated_at": "2026-10-08T14:19:33.617776+00:00",
+    "schema_version": 2,
+    "parent": null,
+    "failure": null,
+    "links": [],
+    "resume_status": null,
+    "approval_id": null,
+    "priority": null,
+    "validation_basis": null,
+    "history": [],
+    "similar_to": []
   },
   {
     "id": "e670d208",
@@ -147,8 +213,19 @@
     ],
     "verdict": "As specified (n=1 fractal structure, stop-entry on touch at latest swing, 1.5xATR14 stop, fixed 2R or ATR trail, XAUUSD 1h 2018-2026) there is no edge: 2066 trades, gross PF 0.94 at zero costs, net PF 0.885, Sharpe -0.66; DSR 4%. Trailing exit worse (PF 0.74, gross 0.82). Positive OOS tail (2024-26, Sharpe 0.86) is a period effect: IS Sharpe -1.30. Not tested: fractal width n>1, other instruments/timeframes.",
     "tags": [],
+    "informed_by": [],
     "created_at": "2026-10-09T08:33:23.513348+00:00",
-    "updated_at": "2026-10-09T08:41:12.730994+00:00"
+    "updated_at": "2026-10-09T08:41:12.730994+00:00",
+    "schema_version": 2,
+    "parent": null,
+    "failure": null,
+    "links": [],
+    "resume_status": null,
+    "approval_id": null,
+    "priority": null,
+    "validation_basis": null,
+    "history": [],
+    "similar_to": []
   },
   {
     "id": "13374202",
@@ -172,8 +249,19 @@
     ],
     "verdict": "Random-side control (12 seeds, same 1h n=2 swings, 15m-structure stop, 2R, 2018-2026): control Sharpe mean -0.22 sd 0.29, PF mean 0.952; the real with-structure strategy is Sharpe 0.03 / PF 0.987 / 1479 trades / -9.9%, only ~0.85 sd above the controls (2 of 12 controls match or beat it). Following market structure adds nothing distinguishable from chance; the 2024-26 gain was period/stop-geometry. Not tested: other instruments, other RR, volatility-regime filters.",
     "tags": [],
+    "informed_by": [],
     "created_at": "2026-10-09T08:51:32.026003+00:00",
-    "updated_at": "2026-10-09T09:40:07.619348+00:00"
+    "updated_at": "2026-10-09T09:40:07.619348+00:00",
+    "schema_version": 2,
+    "parent": null,
+    "failure": null,
+    "links": [],
+    "resume_status": null,
+    "approval_id": null,
+    "priority": null,
+    "validation_basis": null,
+    "history": [],
+    "similar_to": []
   },
   {
     "id": "cfdb30bd",
@@ -186,8 +274,19 @@
     "run_keys": [],
     "verdict": "",
     "tags": [],
+    "informed_by": [],
     "created_at": "2026-10-09T08:58:28.616063+00:00",
-    "updated_at": "2026-10-09T08:58:28.616063+00:00"
+    "updated_at": "2026-10-09T08:58:28.616063+00:00",
+    "schema_version": 2,
+    "parent": null,
+    "failure": null,
+    "links": [],
+    "resume_status": null,
+    "approval_id": null,
+    "priority": null,
+    "validation_basis": null,
+    "history": [],
+    "similar_to": []
   },
   {
     "id": "87eb623e",
@@ -209,8 +308,19 @@
       "gold",
       "reverse-engineering"
     ],
+    "informed_by": [],
     "created_at": "2026-10-09T10:17:43.349677+00:00",
-    "updated_at": "2026-10-09T18:55:46.203551+00:00"
+    "updated_at": "2026-10-09T18:55:46.203551+00:00",
+    "schema_version": 2,
+    "parent": null,
+    "failure": null,
+    "links": [],
+    "resume_status": null,
+    "approval_id": null,
+    "priority": null,
+    "validation_basis": null,
+    "history": [],
+    "similar_to": []
   },
   {
     "id": "15f8fcda",
@@ -226,8 +336,19 @@
       "gold",
       "knn"
     ],
+    "informed_by": [],
     "created_at": "2026-10-09T11:12:53.801651+00:00",
-    "updated_at": "2026-10-09T16:24:02.288454+00:00"
+    "updated_at": "2026-10-09T16:24:02.288454+00:00",
+    "schema_version": 2,
+    "parent": null,
+    "failure": null,
+    "links": [],
+    "resume_status": null,
+    "approval_id": null,
+    "priority": null,
+    "validation_basis": null,
+    "history": [],
+    "similar_to": []
   },
   {
     "id": "e61a4161",
@@ -243,8 +364,19 @@
       "gold",
       "reverse-engineering"
     ],
+    "informed_by": [],
     "created_at": "2026-10-09T12:27:39.426941+00:00",
-    "updated_at": "2026-10-09T12:27:39.652242+00:00"
+    "updated_at": "2026-10-09T12:27:39.652242+00:00",
+    "schema_version": 2,
+    "parent": null,
+    "failure": null,
+    "links": [],
+    "resume_status": null,
+    "approval_id": null,
+    "priority": null,
+    "validation_basis": null,
+    "history": [],
+    "similar_to": []
   },
   {
     "id": "7f3d026e",
@@ -260,8 +392,19 @@
       "gold",
       "reverse-engineering"
     ],
+    "informed_by": [],
     "created_at": "2026-10-09T12:37:28.067630+00:00",
-    "updated_at": "2026-10-09T12:37:28.286425+00:00"
+    "updated_at": "2026-10-09T12:37:28.286425+00:00",
+    "schema_version": 2,
+    "parent": null,
+    "failure": null,
+    "links": [],
+    "resume_status": null,
+    "approval_id": null,
+    "priority": null,
+    "validation_basis": null,
+    "history": [],
+    "similar_to": []
   },
   {
     "id": "af10eff8",
@@ -277,8 +420,19 @@
       "gold",
       "reverse-engineering"
     ],
+    "informed_by": [],
     "created_at": "2026-10-09T12:49:46.280413+00:00",
-    "updated_at": "2026-10-09T14:01:36.476667+00:00"
+    "updated_at": "2026-10-09T14:01:36.476667+00:00",
+    "schema_version": 2,
+    "parent": null,
+    "failure": null,
+    "links": [],
+    "resume_status": null,
+    "approval_id": null,
+    "priority": null,
+    "validation_basis": null,
+    "history": [],
+    "similar_to": []
   },
   {
     "id": "fc2d8d73",
@@ -294,8 +448,19 @@
       "gold",
       "knn"
     ],
+    "informed_by": [],
     "created_at": "2026-10-09T17:14:00.908213+00:00",
-    "updated_at": "2026-10-09T17:14:01.153643+00:00"
+    "updated_at": "2026-10-09T17:14:01.153643+00:00",
+    "schema_version": 2,
+    "parent": null,
+    "failure": null,
+    "links": [],
+    "resume_status": null,
+    "approval_id": null,
+    "priority": null,
+    "validation_basis": null,
+    "history": [],
+    "similar_to": []
   },
   {
     "id": "0945d084",
@@ -324,9 +489,19 @@
       "breakout",
       "session-range"
     ],
+    "informed_by": [],
     "created_at": "2026-10-09T19:08:26.414053+00:00",
     "updated_at": "2026-10-10T12:14:43.240760+00:00",
-    "validation_basis": "none (pre-holdout)"
+    "schema_version": 2,
+    "parent": null,
+    "failure": null,
+    "links": [],
+    "resume_status": null,
+    "approval_id": null,
+    "priority": null,
+    "validation_basis": "none (pre-holdout)",
+    "history": [],
+    "similar_to": []
   },
   {
     "id": "e97af039",
@@ -343,8 +518,19 @@
       "breakout",
       "session-range"
     ],
+    "informed_by": [],
     "created_at": "2026-10-11T08:02:12.018432+00:00",
-    "updated_at": "2026-10-11T08:03:41.042663+00:00"
+    "updated_at": "2026-10-11T08:03:41.042663+00:00",
+    "schema_version": 2,
+    "parent": null,
+    "failure": null,
+    "links": [],
+    "resume_status": null,
+    "approval_id": null,
+    "priority": null,
+    "validation_basis": null,
+    "history": [],
+    "similar_to": []
   },
   {
     "id": "a203e796",
@@ -361,8 +547,19 @@
       "breakout",
       "trend"
     ],
+    "informed_by": [],
     "created_at": "2026-10-11T08:30:27.598443+00:00",
-    "updated_at": "2026-10-11T08:31:43.296458+00:00"
+    "updated_at": "2026-10-11T08:31:43.296458+00:00",
+    "schema_version": 2,
+    "parent": null,
+    "failure": null,
+    "links": [],
+    "resume_status": null,
+    "approval_id": null,
+    "priority": null,
+    "validation_basis": null,
+    "history": [],
+    "similar_to": []
   },
   {
     "id": "f96bcab0",
@@ -380,8 +577,19 @@
       "mean-reversion",
       "pairs"
     ],
+    "informed_by": [],
     "created_at": "2026-10-11T12:03:12.732285+00:00",
-    "updated_at": "2026-10-11T12:05:03.397204+00:00"
+    "updated_at": "2026-10-11T12:05:03.397204+00:00",
+    "schema_version": 2,
+    "parent": null,
+    "failure": null,
+    "links": [],
+    "resume_status": null,
+    "approval_id": null,
+    "priority": null,
+    "validation_basis": null,
+    "history": [],
+    "similar_to": []
   },
   {
     "id": "17ea76f4",
@@ -389,15 +597,132 @@
     "hypothesis": "Claim: on US500/NAS100, the sign of the return from the previous 16:00 ET close to 10:00 ET predicts the sign of the 15:30-16:00 ET return; trade: enter at 15:30 ET in that direction, exit at 16:00 ET (flat before the CFD daily break), both sides, 0 params. Mechanism: (a) late-informed / slow institutional traders and rebalancers trade near the close in the direction the day's information set them; (b) options dealers short gamma must hedge in the direction of the day's move, concentrated into the close (Baltussen et al.: effect is stronger on negative-gamma days, across ~60 futures). Counter: published effect was strongest pre-2013 and around high-volatility days; a 30-min hold earns a few bp, so the ~0.4/1.0-pt CFD spread may consume it -- check per-trade gross edge vs spread first. Condition worth testing second: only on days when the first-half-hour move is large (volatility regime), since that is where the papers find it.",
     "source": "book",
     "source_detail": "Gao, Han, Li & Zhou (2018) 'Market Intraday Momentum', JFE; Baltussen, Da, Lammers & Martens (2021) 'Hedging Demand and Market Intraday Momentum', JFE",
-    "status": "raw",
-    "strategy": "",
+    "status": "rejected",
+    "strategy": "us_index_close_momentum",
     "run_keys": [],
-    "verdict": "",
+    "verdict": "Every scored run loses money on both instruments over 2018-02 to the holdout (about 6.3 years, 1554 sessions, well above the plan's 250-trade floor). Baseline net Sharpe is -1.15 on US500 and -0.67 on NAS100, profit factors 0.80 and 0.89, win rates 46% and 48%, where the spec expected a little above 50%. v1 (high-|morning| filter) does not rescue it: -1.18 on US500 and -0.71 on NAS100. v3 (1h hold) is -0.89 and -0.20, still negative. The candidate (v1 NAS100) has DSR 0.03 and a null p of 0.68: it is indistinguishable from the same trades at a random time. The spec's falsifier is met on its first two clauses: the mean per-trade net return is <= 0 on both instruments, so the sign-flip and random-sign clauses are moot. My verdict matches the computed recommendation. Gross return was not split out (costs axis not run), but a spread of 0.4-1.0 pt (about 0.5-0.7 bp) is too small to explain Sharpe of -0.7 to -1.2 over roughly 1500 trades. So I read this as no edge in this period on these CFDs, not as cost-killed. hermes analyze 3ee8988a9ccf12a3 --axes costs would confirm it. Bookkeeping: run 294d418dd8313a9a is a malformed v1 US500 run (start 2026-01-01 after end 2024-05-30, 0 trades). It counts as its own cluster, so n_eff is 4 instead of 3. That makes the deflation more conservative, so it does not change the verdict.",
     "tags": [
       "indices"
     ],
+    "informed_by": [],
     "created_at": "2026-10-11T17:00:24.032791+00:00",
-    "updated_at": "2026-10-11T17:00:24.032791+00:00"
+    "updated_at": "2026-11-17T21:09:36.594376+00:00",
+    "schema_version": 2,
+    "parent": null,
+    "failure": {
+      "kind": "no_edge",
+      "assumption": "the sign of the previous-close-to-10:00 ET return predicts the sign of the 15:30-16:00 ET return on US500/NAS100 (Gao et al. 2018 market intraday momentum), with a positive mean per trade larger than the spread",
+      "detail": "In-sample 2018-02-27..2024-05-30/31, pepperstone 5m. Baseline 1554 trades per instrument: US500 Sharpe -1.15 PF 0.80 WR 45.6%, NAS100 Sharpe -0.67 PF 0.89 WR 48.3%. v1 regime filter (769/761 trades): NAS100 -0.71, US500 -1.18, so the filtered subset is no better than the baseline. v3 1h hold: US500 -0.89, NAS100 -0.20. Candidate DSR 0.035 (n_eff 4), null p 0.68. The effect the papers found mostly before 2013 does not show up after costs on these CFDs in 2018-2024. Gross vs net was not split (costs axis not run), but the spread is too small to account for the losses."
+    },
+    "links": [
+      "https://doi.org/10.1016/j.jfineco.2018.05.009",
+      "https://doi.org/10.1016/j.jfineco.2021.04.029"
+    ],
+    "resume_status": null,
+    "approval_id": null,
+    "priority": null,
+    "validation_basis": null,
+    "history": [
+      {
+        "at": "2026-11-17T16:30:03.132894+00:00",
+        "from": "raw",
+        "to": "awaiting_approval",
+        "by": "driver",
+        "reason": "other: driver_stalled at write_spec after 3 attempt(s): spec.json was not written"
+      },
+      {
+        "at": "2026-11-17T17:59:53.902661+00:00",
+        "from": "awaiting_approval",
+        "to": "raw",
+        "by": "owner",
+        "reason": "other approved: write path fixed"
+      },
+      {
+        "at": "2026-11-17T18:01:32.096572+00:00",
+        "from": "raw",
+        "to": "quantified",
+        "by": "driver",
+        "reason": "driver: check_data"
+      },
+      {
+        "at": "2026-11-17T18:01:32.116055+00:00",
+        "from": "quantified",
+        "to": "needs_infra",
+        "by": "driver",
+        "reason": "driver: check_data"
+      },
+      {
+        "at": "2026-11-17T18:10:20.759262+00:00",
+        "from": "needs_infra",
+        "to": "parked",
+        "by": "owner",
+        "reason": ""
+      },
+      {
+        "at": "2026-11-17T18:10:29.858470+00:00",
+        "from": "parked",
+        "to": "raw",
+        "by": "owner",
+        "reason": ""
+      },
+      {
+        "at": "2026-11-17T18:16:48.983874+00:00",
+        "from": "raw",
+        "to": "quantified",
+        "by": "driver",
+        "reason": "driver: mark_quantified"
+      },
+      {
+        "at": "2026-11-17T18:32:09.249819+00:00",
+        "from": "quantified",
+        "to": "coded",
+        "by": "driver",
+        "reason": "driver: mark_coded"
+      },
+      {
+        "at": "2026-11-17T18:32:09.270311+00:00",
+        "from": "coded",
+        "to": "testing",
+        "by": "driver",
+        "reason": "driver: mark_testing"
+      },
+      {
+        "at": "2026-11-17T18:32:24.188686+00:00",
+        "from": "testing",
+        "to": "awaiting_approval",
+        "by": "driver",
+        "reason": "other: driver_stalled at run_variants after 3 attempt(s): You've hit your 5-hour limit \u00b7 resets 9:10pm (Europe/Paris)"
+      },
+      {
+        "at": "2026-11-17T19:51:25.341688+00:00",
+        "from": "awaiting_approval",
+        "to": "testing",
+        "by": "owner",
+        "reason": "other approved: 5-hour limit, not a failure"
+      },
+      {
+        "at": "2026-11-17T20:40:58.592890+00:00",
+        "from": "testing",
+        "to": "awaiting_approval",
+        "by": "driver",
+        "reason": "other: driver_stalled at run_variants after 3 attempt(s): variants not run: v1, v3"
+      },
+      {
+        "at": "2026-11-17T20:52:09.445523+00:00",
+        "from": "awaiting_approval",
+        "to": "testing",
+        "by": "owner",
+        "reason": "other approved: variant files need review; fixed"
+      },
+      {
+        "at": "2026-11-17T21:09:36.594376+00:00",
+        "from": "testing",
+        "to": "rejected",
+        "by": "driver",
+        "reason": "validator verdict: reject"
+      }
+    ],
+    "similar_to": []
   },
   {
     "id": "08e23fa6",
@@ -418,8 +743,19 @@
     ],
     "verdict": "REJECTED 2026-10-11 after 2 IS trials + 3 holdout touches. IS 2018-23 (gap gate 0.2 ATR + first break, us_index_orb_gap): Sharpe NAS100 1.44 / US500 1.30, 2x costs 1.21/0.92, plateaus, 1-window WF 1.20/1.75; direction beat random-side control in 99%/98% of draws (gate chosen on the same data). Out of sample, frozen rules: NAS100 2024-26 Sharpe 1.27 (2x costs 1.16, 433 trades) but per-year R +0.32/+0.09/-0.05 and direction beats random only 91% of draws; US500 2024-26 Sharpe -0.12 (direction = coin, 48%); US500 2016-17 (never seen) Sharpe -0.86. The mechanism is the same on both indices, so a twin failing on the same days says the NAS100 pass is not the mechanism. Strictly, NAS100's own pre-declared kill (Sharpe <= 0) was not triggered; rejected because the declared US500 confirmation and the extra sample both failed. Where it seemed to live: high-vol years (2021-22, 2024); low-vol regimes negative in IS on NAS100 and 2016-17 US500 -- a vol-regime gate would be fitted on spent data, so it is a new idea needing forward data, not iteration 3. ~1/3 of IS edge is non-directional (random side on gap days +0.04R: trend-day convexity of a 1R stop with no target).",
     "tags": [],
+    "informed_by": [],
     "created_at": "2026-10-11T18:29:54.025219+00:00",
-    "updated_at": "2026-10-11T19:00:37.249042+00:00"
+    "updated_at": "2026-10-11T19:00:37.249042+00:00",
+    "schema_version": 2,
+    "parent": null,
+    "failure": null,
+    "links": [],
+    "resume_status": null,
+    "approval_id": null,
+    "priority": null,
+    "validation_basis": null,
+    "history": [],
+    "similar_to": []
   },
   {
     "id": "771bd086",
@@ -438,8 +774,19 @@
       "cross-market",
       "portfolio"
     ],
+    "informed_by": [],
     "created_at": "2026-10-14T10:37:11.917310+00:00",
-    "updated_at": "2026-10-14T10:53:40.300586+00:00"
+    "updated_at": "2026-10-14T10:53:40.300586+00:00",
+    "schema_version": 2,
+    "parent": null,
+    "failure": null,
+    "links": [],
+    "resume_status": null,
+    "approval_id": null,
+    "priority": null,
+    "validation_basis": null,
+    "history": [],
+    "similar_to": []
   },
   {
     "id": "c706aa04",
@@ -459,8 +806,19 @@
       "xauusd",
       "session"
     ],
+    "informed_by": [],
     "created_at": "2026-10-14T11:03:56.968016+00:00",
-    "updated_at": "2026-10-14T11:47:36.807081+00:00"
+    "updated_at": "2026-10-14T11:47:36.807081+00:00",
+    "schema_version": 2,
+    "parent": null,
+    "failure": null,
+    "links": [],
+    "resume_status": null,
+    "approval_id": null,
+    "priority": null,
+    "validation_basis": null,
+    "history": [],
+    "similar_to": []
   },
   {
     "id": "16458973",
@@ -473,8 +831,19 @@
     "run_keys": [],
     "verdict": "Rejected (research/rapid_break/FINDINGS.md; 18 IS readings, 2 holdout touches, event study on 1m, no engine run since nothing survived). XAUUSD 2018-22 selection, 2023-26.08 holdout, net of $0.20/oz, vs same-side/hour/month random control. (1) Confluence tiers: day-extreme fractals > session ~= fractal-only; session extremes add nothing. (2) Approach speed has the WRONG sign: fastest v15 quintile worst in all 4 fractal defs; flat inside the day tier. (3) Faithful T1 (H1 n=2, fast, size 1/1.5/2 by tier, 0.5ATR stop, 120min): IS +0.018 ATR/trade t=1.3, holdout +0.004 t=0.2, 2x costs -0.012. (4) Refined T2 (H1 n=2 fractal = day extreme, NY 12-18 UTC): IS +0.066 t=3.8, holdout +0.025 t=1.2, 2x +0.008 -- but in the holdout ALL of it is breaks where the level is the Tokyo 00-09 UTC range edge (+0.067, n=543; rest -0.007, n=723), i.e. the validated 0945d084, not a new edge. Not tested: H4/daily fractals, other instruments, Aero-style exits on these tiers. || AERO EXITS (2026-10-14, rapid_break_aero_exits.py): Aero entry (limit at level, chase) + exits with TP = 5.61 x ATR(1h,14) (calibrated: 2018-22 median = $20), Aero lock/trail ratios, 3.6 ATR4h catastrophe, -0.5 ATR4h exit armed permanently from 3h (EA log shows grid placed at 3h even in profit -> old one-off check was wrong). Holdout 2023-26.08 once: A tier-weighted +0.016 ATR4h/trade, excess vs random-entry control +0.007 (t 0.1); B day extreme + NY +0.020, PF 1.04, excess +0.019 (t 0.5), 2x costs +0.003; C = B with fixed $20 +0.006, excess +0.042 (t 1.3). Win ~33% vs EA ~80%: mechanics without the EA's selection earn nothing. Still rejected. Cumulative ~54 IS readings, 5 holdout touches.",
     "tags": [],
+    "informed_by": [],
     "created_at": "2026-10-14T15:53:14.857122+00:00",
-    "updated_at": "2026-10-14T16:10:06.732172+00:00"
+    "updated_at": "2026-10-14T16:10:06.732172+00:00",
+    "schema_version": 2,
+    "parent": null,
+    "failure": null,
+    "links": [],
+    "resume_status": null,
+    "approval_id": null,
+    "priority": null,
+    "validation_basis": null,
+    "history": [],
+    "similar_to": []
   },
   {
     "id": "96c71c0b",
@@ -487,8 +856,19 @@
     "run_keys": [],
     "verdict": "",
     "tags": [],
+    "informed_by": [],
     "created_at": "2026-10-14T16:19:01.703293+00:00",
-    "updated_at": "2026-10-14T16:19:01.703293+00:00"
+    "updated_at": "2026-10-14T16:19:01.703293+00:00",
+    "schema_version": 2,
+    "parent": null,
+    "failure": null,
+    "links": [],
+    "resume_status": null,
+    "approval_id": null,
+    "priority": null,
+    "validation_basis": null,
+    "history": [],
+    "similar_to": []
   },
   {
     "id": "21060772",
@@ -511,8 +891,19 @@
       "cross-sectional",
       "sp500"
     ],
+    "informed_by": [],
     "created_at": "2026-10-14T16:57:03.056097+00:00",
-    "updated_at": "2026-10-15T09:19:34.144384+00:00"
+    "updated_at": "2026-10-15T09:19:34.144384+00:00",
+    "schema_version": 2,
+    "parent": null,
+    "failure": null,
+    "links": [],
+    "resume_status": null,
+    "approval_id": null,
+    "priority": null,
+    "validation_basis": null,
+    "history": [],
+    "similar_to": []
   },
   {
     "id": "f99af81f",
@@ -534,8 +925,19 @@
       "cross-sectional",
       "sp500"
     ],
+    "informed_by": [],
     "created_at": "2026-10-15T10:19:37.486043+00:00",
-    "updated_at": "2026-10-15T10:36:30.726394+00:00"
+    "updated_at": "2026-10-15T10:36:30.726394+00:00",
+    "schema_version": 2,
+    "parent": null,
+    "failure": null,
+    "links": [],
+    "resume_status": null,
+    "approval_id": null,
+    "priority": null,
+    "validation_basis": null,
+    "history": [],
+    "similar_to": []
   },
   {
     "id": "f62f0c77",
@@ -559,8 +961,19 @@
       "cross-sectional",
       "sp500"
     ],
+    "informed_by": [],
     "created_at": "2026-10-15T10:44:15.363392+00:00",
-    "updated_at": "2026-10-15T10:53:37.046637+00:00"
+    "updated_at": "2026-10-15T10:53:37.046637+00:00",
+    "schema_version": 2,
+    "parent": null,
+    "failure": null,
+    "links": [],
+    "resume_status": null,
+    "approval_id": null,
+    "priority": null,
+    "validation_basis": null,
+    "history": [],
+    "similar_to": []
   },
   {
     "id": "6f4f38e2",
@@ -581,8 +994,76 @@
       "daily",
       "universe"
     ],
+    "informed_by": [],
     "created_at": "2026-10-15T11:23:07.631539+00:00",
     "updated_at": "2026-10-15T11:43:10.232822+00:00",
-    "validation_basis": "none (pre-holdout)"
+    "schema_version": 2,
+    "parent": null,
+    "failure": null,
+    "links": [],
+    "resume_status": null,
+    "approval_id": null,
+    "priority": null,
+    "validation_basis": "none (pre-holdout)",
+    "history": [],
+    "similar_to": []
+  },
+  {
+    "id": "8452010f",
+    "title": "Intraday momentum only on negative dealer-gamma days (US500)",
+    "hypothesis": "Baltussen et al. (2021) attribute market intraday momentum to short-gamma option dealers hedging into the close. If the unconditional effect is gone because dealers have mostly been long gamma since 2018 (the 0DTE/overwriting era), the morning-sign rule should still work on days when aggregate S&P dealer gamma is negative and fail or reverse on positive-gamma days. Test: same 15:30-16:00 ET rule on US500, split by the sign of a published daily gamma-exposure estimate known before the open. Needs a dated GEX data source (e.g. SqueezeMetrics); kill it if the negative-gamma subset is not positive net of spread.",
+    "source": "data",
+    "source_detail": "",
+    "status": "raw",
+    "strategy": "",
+    "run_keys": [],
+    "verdict": "",
+    "tags": [
+      "indices"
+    ],
+    "informed_by": [
+      "17ea76f4"
+    ],
+    "created_at": "2026-11-17T21:10:42.620344+00:00",
+    "updated_at": "2026-11-17T21:10:42.631147+00:00",
+    "schema_version": 2,
+    "parent": "17ea76f4",
+    "failure": null,
+    "links": [],
+    "resume_status": null,
+    "approval_id": null,
+    "priority": null,
+    "validation_basis": null,
+    "history": [],
+    "similar_to": []
+  },
+  {
+    "id": "1d0b1ea2",
+    "title": "Last-half-hour reversal of the morning move on US index CFDs",
+    "hypothesis": "Over 2018-2024 the morning-sign rule had win rates below 50% and Sharpe -0.7 to -1.2 on both US500 and NAS100, which is a reversal, not noise around zero. Mechanism: post-2018 the close is dominated by MOC auction imbalance offset and liquidity providers leaning against the day's move, while dealer gamma is mostly long, which dampens rather than extends trends. Because this sign was observed on the in-sample window, it must not be scored there: test the fade (short after an up morning, long after a down one, 15:30-16:00 ET) only on data this idea never touched, e.g. another index CFD (GER40 cash close, UK100) or a later window, and kill it if the mean net return there is not positive.",
+    "source": "data",
+    "source_detail": "",
+    "status": "raw",
+    "strategy": "",
+    "run_keys": [],
+    "verdict": "",
+    "tags": [
+      "indices"
+    ],
+    "informed_by": [
+      "17ea76f4"
+    ],
+    "created_at": "2026-11-17T21:10:42.644026+00:00",
+    "updated_at": "2026-11-17T21:10:42.652654+00:00",
+    "schema_version": 2,
+    "parent": "17ea76f4",
+    "failure": null,
+    "links": [],
+    "resume_status": null,
+    "approval_id": null,
+    "priority": null,
+    "validation_basis": null,
+    "history": [],
+    "similar_to": []
   }
 ]

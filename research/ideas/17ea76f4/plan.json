@@ -1,0 +1,37 @@
+{
+  "variants": [
+    {
+      "id": "v1",
+      "axis": "regime_filter",
+      "change": "trade only on days when |morning return| (prev 16:00 close to 10:00 close) is above the median of |morning return| over the previous 20 sessions (hard-coded constant: about one month of sessions, closed history only, current day excluded); otherwise skip. The 20 must be declared in the spec's invented_numbers when coded; it is a constant, not a Parameter. DATA PRECONDITION for the whole plan: the in-sample window is every session available before the holdout from 2018-02 (US500) and as far back as pepperstone serves NAS100, to be fetched in full before any variant runs; the cache today (NAS100 9 sessions, US500 sparse) cannot test the claim. If the baseline has fewer than 250 trades on an instrument, that instrument's result is exploratory only and the idea goes back to needs_infra rather than being scored.",
+      "tests": "whether the effect concentrates on large first-half-hour moves, as the papers find; the skipped low-|morning| half is also measured",
+      "decision_rule": "Scale-free comparison on per-trade net return in bp. Keep v1 only if, on both instruments, the per-trade t-statistic of the traded (high-|morning|) subset exceeds the baseline t-statistic AND the filtered-out (low-|morning|) subset has a lower mean net bp than the traded subset; a positive high half alone is not enough. Needs >= 250 baseline trades and >= 120 traded-subset trades per instrument (about 2.5 bp edge over 20 bp s.d. needs that to reach t~2); below that v1 is exploratory and not kept. Drop if the improvement appears on only one instrument."
+    },
+    {
+      "id": "v2",
+      "axis": "entry",
+      "change": "DIAGNOSTIC ONLY, not a candidate: direction taken from the sign of the 10:00 close to 15:30 close return (midday drift) instead of the overnight-plus-first-half-hour return. Run with --diagnostic.",
+      "tests": "whether the close-session effect comes from the morning signal specifically or from general intraday trend; it tests the mechanism and is not counted as a search over signals",
+      "decision_rule": "Compare gross mean bp per trade with the baseline on each instrument, same >= 250 trade floor. v2 'matches' baseline if its gross mean is within one standard error of the baseline gross mean (or v2 t-stat >= baseline t-stat); then the morning-specific mechanism is not supported and the claim is narrowed to generic intraday trend. If baseline t-stat exceeds v2 t-stat by more than one standard error on both instruments, the morning signal is the carrier. Mixed across instruments: inconclusive. No variant is promoted from v2."
+    },
+    {
+      "id": "v3",
+      "axis": "horizon",
+      "change": "enter at 15:00 ET instead of 15:30 and exit at 16:00 ET (one hour hold), same sign signal",
+      "tests": "whether the edge is specific to the last half hour or spreads over the last hour, and whether a longer hold dilutes the spread cost",
+      "decision_rule": "Scale-free: compare per-trade net-return t-statistic (equivalently per-trade Sharpe in bp), not mean points, because a one-hour hold has larger absolute moves. Adopt as the main horizon only if the net t-statistic exceeds the baseline t-statistic by more than 0.5 on both instruments, with the same trade count as baseline (>= 250); otherwise keep the 30-minute hold."
+    }
+  ],
+  "budget": {
+    "max_clusters": 5,
+    "max_extensions": 3
+  },
+  "review": {
+    "approved": true,
+    "objections": [],
+    "reviewer": "validator"
+  },
+  "locked_hash": "f252b807f4bcad1a",
+  "amendments": [],
+  "schema_version": 1
+}

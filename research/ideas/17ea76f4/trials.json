@@ -1,0 +1,48 @@
+{
+  "idea": "17ea76f4",
+  "own": 4,
+  "inherited": {},
+  "batch_floor": 0,
+  "n_eff": 4,
+  "clusters": [
+    {
+      "representative": "bdb57cfbc4928cba",
+      "keys": [
+        "bdb57cfbc4928cba",
+        "378895772cdea74d",
+        "0e82b15b628dd09d",
+        "e0e5190f4563d4ae"
+      ]
+    },
+    {
+      "representative": "294d418dd8313a9a",
+      "keys": [
+        "294d418dd8313a9a"
+      ]
+    },
+    {
+      "representative": "f6a45d500c132bc7",
+      "keys": [
+        "f6a45d500c132bc7"
+      ]
+    },
+    {
+      "representative": "3ee8988a9ccf12a3",
+      "keys": [
+        "3ee8988a9ccf12a3"
+      ]
+    }
+  ],
+  "plan": {
+    "planned": [
+      "v1",
+      "v2",
+      "v3"
+    ],
+    "unrun": [],
+    "unplanned_runs": [
+      "378895772cdea74d",
+      "bdb57cfbc4928cba"
+    ]
+  }
+}

@@ -27,7 +27,9 @@ plan was locked.
   `proposal.json`: one open axis, the change, a variant name, what would count against it, or a
   recommendation to stop. `review_iteration`: the Validator reads the numbers first, then the
   proposal, and rules `reject`, `ready_for_unlock` or `continue`; `continue` approves the proposal.
-  There is no sending a proposal back. A computed `reject`, or no capacity left, skips the Quant's
+  A proposal can be sent back: `revise` (with objections) records an objected `proposal` entry,
+  the Quant writes a changed proposal and it is read again, at most twice per variant, after which
+  the Validator approves or ends the idea (amended 2026-11-26; at first there was no send-back). A computed `reject`, or no capacity left, skips the Quant's
   step and the Validator rules alone.
 - **Each axis is used at most twice**, enforced when the proposal is checked and again when
   `continue` is ruled. There is no total ceiling and no budget in the spec: the total is the number

@@ -487,6 +487,9 @@ def validate_proposal(p: Proposal, spec: Spec, axes_used: dict[str, int], *,
     for name in ("change", "would_count_against"):
         if not str(getattr(p, name)).strip():
             out.append(f"{name} is missing")
+    if not p.variant_name.isidentifier():
+        out.append(f"variant_name {p.variant_name!r} must be a plain identifier (letters, digits "
+                   "and underscores): it is the strategy file's name")
     if p.iteration >= 1 and not p.variant_name.endswith(f"_v{p.iteration}"):
         out.append(f"variant_name {p.variant_name!r} must end in _v{p.iteration}")
     if p.variant_name in used_names:

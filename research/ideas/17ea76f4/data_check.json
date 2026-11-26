@@ -1,0 +1,26 @@
+{
+  "verdict": "ok",
+  "rows": [
+    {
+      "instrument": "US500",
+      "timeframe": "5m",
+      "state": "cached",
+      "source": "pepperstone",
+      "first": "2018-02-27T06:10:00+00:00",
+      "last": "2025-03-04T00:00:00+00:00",
+      "bars": 6000,
+      "detail": ""
+    },
+    {
+      "instrument": "NAS100",
+      "timeframe": "5m",
+      "state": "cached",
+      "source": "pepperstone",
+      "first": "2022-12-27T17:15:00+00:00",
+      "last": "2023-01-09T00:00:00+00:00",
+      "bars": 2000,
+      "detail": ""
+    }
+  ],
+  "checked_at": "2026-11-17T18:16:48.977310+00:00"
+}

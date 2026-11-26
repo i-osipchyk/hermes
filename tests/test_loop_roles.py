@@ -94,6 +94,8 @@ def test_the_quant_hands_over_a_proposal_through_the_inbox(lab):
     (dict(axis="instrument"), "instrument"),
     (dict(iteration=2, variant_name="s1_v2"), "v1"),         # the next variant is v1
     (dict(variant_name="s1"), "_v1"),
+    (dict(variant_name="../x/s1_v1"), "identifier"),
+    (dict(variant_name="s1 v1"), "identifier"),
     (dict(change=""), "change"),
 ])
 def test_a_bad_proposal_is_refused_with_the_reason(lab, change, needle):
@@ -196,6 +198,110 @@ def test_ready_for_unlock_names_the_computed_candidate(lab):
                      verdict(verdict="ready_for_unlock")) == []
     assert p.store.read(idea, "validation").candidate_run == f"{idea}-v0"
     assert state(p, idea).phase == "done"
+
+
+# --- revise: the Validator sends a proposal back ---------------------------------------------
+
+
+def revise(*objections, **kw):
+    return verdict(verdict="revise", objections=list(objections or ["the entry change is a tweak"]),
+                   **kw)
+
+
+def proposed(p, idea, **change):
+    measured(p, idea)
+    assert hand_over(p, idea, "quant", "reflect_iteration", {**PROPOSE, **change}) == []
+
+
+def test_a_revise_sends_the_proposal_back_and_records_the_objections(lab):
+    p, idea = lab
+    proposed(p, idea)
+    assert hand_over(p, idea, "validator", "review_iteration",
+                     revise("this is a parameter search in disguise")) == []
+    (e,) = ReviewLog(p.store.root, idea).entries("proposal")
+    assert (e["verdict"], e["iteration"], e["round"]) == ("objected", 1, 1)
+    assert e["objections"] == ["this is a parameter search in disguise"]
+    assert p.store.read(idea, "validation").verdict == ""        # no verdict was spent
+    st = state(p, idea)
+    assert (st.iteration, st.phase) == (0, "reflect_iteration")
+    assert st.capacity_left == 4 and st.axes_used == {}          # nothing was approved or spent
+
+
+def test_the_quant_sees_the_objections_and_the_revised_proposal_is_read_again(lab):
+    p, idea = lab
+    proposed(p, idea)
+    hand_over(p, idea, "validator", "review_iteration", revise("name the failure it answers"))
+    assert p.driver._verify(idea, "reflect_iteration")           # unchanged: not accepted
+    act = Action("quant", "reflect_iteration", ("measurements.json",), ("proposal.json",))
+    assert "name the failure it answers" in p.driver._prompt(
+        idea, "quant", "reflect_iteration", act, [], None)
+    hand_over(p, idea, "quant", "reflect_iteration", {**PROPOSE, "change": "break of the Tokyo "
+                                                                          "range at 09:00"})
+    assert p.driver._verify(idea, "reflect_iteration") == []
+    assert state(p, idea).phase == "review_iteration"
+
+
+def test_a_continue_after_a_revise_approves_the_revised_proposal(lab):
+    p, idea = lab
+    proposed(p, idea)
+    hand_over(p, idea, "validator", "review_iteration", revise())
+    hand_over(p, idea, "quant", "reflect_iteration", {**PROPOSE, "change": "a different range"})
+    assert hand_over(p, idea, "validator", "review_iteration", verdict()) == []
+    log = ReviewLog(p.store.root, idea)
+    assert [e["verdict"] for e in log.entries("proposal")] == ["objected", "approved"]
+    assert log.entries("proposal")[-1]["change"] == "a different range"
+    st = state(p, idea)
+    assert (st.iteration, st.axes_used) == (1, {"entry": 1})      # spent once, not twice
+
+
+def test_a_proposal_can_be_sent_back_only_twice(lab):
+    p, idea = lab
+    proposed(p, idea)
+    for n in (1, 2):
+        assert hand_over(p, idea, "validator", "review_iteration", revise()) == []
+        hand_over(p, idea, "quant", "reflect_iteration", {**PROPOSE, "change": f"try {n}"})
+    problems = hand_over(p, idea, "validator", "review_iteration", revise())
+    assert any("approve it or end the idea" in x for x in problems)
+    assert hand_over(p, idea, "validator", "review_iteration", verdict()) == []
+
+
+@pytest.mark.parametrize("setup,needle", [
+    ("none", "proposal"),
+    ("stop", "stop"),
+])
+def test_a_revise_needs_a_variant_proposal_to_send_back(lab, setup, needle):
+    p, idea = lab
+    measured(p, idea)
+    if setup == "stop":
+        hand_over(p, idea, "quant", "reflect_iteration",
+                  dict(iteration=1, recommendation="stop", reading="no edge in any variant"))
+    problems = hand_over(p, idea, "validator", "review_iteration", revise())
+    assert any(needle in x for x in problems)
+    assert ReviewLog(p.store.root, idea).entries("proposal") == []
+
+
+def test_a_revise_needs_objections_and_cannot_be_looser_than_the_recommendation(lab):
+    p, idea = lab
+    proposed(p, idea)
+    problems = hand_over(p, idea, "validator", "review_iteration", verdict(verdict="revise"))
+    assert any("objection" in x for x in problems)
+    p2, idea2 = lab[0], lab[1]
+    measured(p2, idea2, recommendation="reject")
+    problems = hand_over(p2, idea2, "validator", "review_iteration", revise())
+    assert any("more permissive" in x for x in problems)
+
+
+def test_rounds_of_objections_start_again_for_the_next_variant(lab):
+    p, idea = lab
+    proposed(p, idea)
+    for n in (1, 2):
+        hand_over(p, idea, "validator", "review_iteration", revise())
+        hand_over(p, idea, "quant", "reflect_iteration", {**PROPOSE, "change": f"try {n}"})
+    hand_over(p, idea, "validator", "review_iteration", verdict())
+    measured(p, idea, 1)
+    hand_over(p, idea, "quant", "reflect_iteration", {**PROPOSE, "iteration": 2, "axis": "regime_filter",
+                                                      "variant_name": "s1_v2"})
+    assert hand_over(p, idea, "validator", "review_iteration", revise()) == []
 
 
 # --- roles, steps, verification --------------------------------------------------------

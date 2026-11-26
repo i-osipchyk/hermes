@@ -186,16 +186,18 @@ def _iteration_review(idea_id: str, data: dict, role: str, step: str, c: Context
     """``{verdict, rationale, override_reason, failure, objections}``: the Validator's ruling on
     the numbers of the last variant. ``continue`` is also the approval of the Quant's proposal,
     which Hermes records (axis and variant included) in the review log; it is refused when there
-    is no proposal to approve, the Quant said stop, or no open axis has capacity left."""
+    is no proposal to approve, the Quant said stop, or no open axis has capacity left.
+    ``revise`` sends the proposal back to the Quant with objections (at most twice per variant)."""
     from dataclasses import replace
 
-    from .artifacts import validate_proposal, validate_validation
-    from .loop import axes_used, capacity_left, current_iteration, loop_variants, record_proposal
-    from .reviews import open_log
+    from .artifacts import validate_validation
+    from .loop import record_proposal
 
     current = c.store.read(idea_id, "validation")
     if current is None:
         return ["there is no validation.json: run_and_measure fills the computed half first"]
+    if str(data.get("verdict") or "") == "revise":
+        return _revise(idea_id, data, role, c, current)
     art = replace(current, verdict=str(data.get("verdict") or ""),
                   rationale=str(data.get("rationale") or ""),
                   override_reason=str(data.get("override_reason") or ""),
@@ -206,27 +208,67 @@ def _iteration_review(idea_id: str, data: dict, role: str, step: str, c: Context
         return problems
     proposal = None
     if art.verdict == "continue":
-        log, spec = open_log(c.store.root, idea_id), c.store.read(idea_id, "spec")
-        used, nxt = axes_used(log), current_iteration(log) + 1
-        if capacity_left(spec, used) == 0:
-            return ["no open axis has capacity left, so there is no next variant to approve: "
-                    "rule reject or ready_for_unlock"]
-        proposal = c.store.read(idea_id, "proposal")
-        if proposal is None or proposal.iteration != nxt:
-            return [f"there is no proposal for v{nxt} to approve: continue means approving the "
-                    "Quant's proposal"]
-        if proposal.recommendation != "propose":
-            return ["the Quant recommended stop, so there is no variant to approve: rule reject "
-                    "or ready_for_unlock"]
-        taken = {c.book.get(idea_id).strategy, *loop_variants(c.store, idea_id)}
-        problems = validate_proposal(proposal, spec, used, used_names=taken)
+        proposal, problems = _proposal_to_rule_on(idea_id, c, "approve")
         if problems:
-            return [f"the proposal cannot be approved: {p}" for p in problems]
+            return problems
     problems = _write(c, idea_id, "validation", art, role)
     if problems or proposal is None:
         return problems
     record_proposal(c.store, idea_id, proposal, reviewer=str(data.get("reviewer") or role),
                     rationale=art.rationale)
+    return []
+
+
+def _proposal_to_rule_on(idea_id: str, c: Context, what: str) -> tuple[Any, list[str]]:
+    """The Quant's proposal for the next variant, if there is one the Validator can ``what``
+    (approve or send back): else the reasons it cannot."""
+    from .artifacts import validate_proposal
+    from .loop import axes_used, capacity_left, current_iteration, loop_variants
+    from .reviews import open_log
+
+    log, spec = open_log(c.store.root, idea_id), c.store.read(idea_id, "spec")
+    used, nxt = axes_used(log), current_iteration(log) + 1
+    if capacity_left(spec, used) == 0:
+        return None, ["no open axis has capacity left, so there is no next variant to "
+                      f"{what}: rule reject or ready_for_unlock"]
+    proposal = c.store.read(idea_id, "proposal")
+    if proposal is None or proposal.iteration != nxt:
+        return None, [f"there is no proposal for v{nxt} to {what}: ruling on a variant means "
+                      "ruling on the Quant's proposal"]
+    if proposal.recommendation != "propose":
+        return None, [f"the Quant recommended stop, so there is no variant to {what}: rule "
+                      "reject or ready_for_unlock"]
+    taken = {c.book.get(idea_id).strategy, *loop_variants(c.store, idea_id)}
+    problems = validate_proposal(proposal, spec, used, used_names=taken)
+    return proposal, [f"the proposal cannot be {what}d: {p}" for p in problems]
+
+
+def _revise(idea_id: str, data: dict, role: str, c: Context, current: Any) -> list[str]:
+    """Send the proposal back: an objected ``proposal`` entry, and no verdict spent. Looseness is
+    judged as for ``continue`` (the next step is a new variant), and only a proposal that can
+    still be approved can be sent back."""
+    from dataclasses import replace
+
+    from .loop import MAX_PROPOSAL_ROUNDS, proposal_objections, record_proposal_objection
+    from .reviews import open_log
+
+    objections = [str(o).strip() for o in data.get("objections") or [] if str(o).strip()]
+    if not objections:
+        return ["a revise needs objections: what the Quant should change in the proposal"]
+    as_continue = replace(current, verdict="continue",
+                          override_reason=str(data.get("override_reason") or ""))
+    problems = c.store.check_validation(idea_id, as_continue)
+    if problems:
+        return problems
+    proposal, problems = _proposal_to_rule_on(idea_id, c, "send back")
+    if problems:
+        return problems
+    sent = len(proposal_objections(open_log(c.store.root, idea_id), proposal.iteration))
+    if sent >= MAX_PROPOSAL_ROUNDS:
+        return [f"the proposal for v{proposal.iteration} was sent back {sent} times already: "
+                "approve it or end the idea (continue, or reject / ready_for_unlock)"]
+    record_proposal_objection(c.store, idea_id, proposal, objections,
+                              reviewer=str(data.get("reviewer") or role))
     return []
 
 

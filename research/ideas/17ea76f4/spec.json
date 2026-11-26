@@ -1,0 +1,66 @@
+{
+  "claim": "On US500 and NAS100, the sign of the return from the previous regular-session close (16:00 ET) to 10:00 ET predicts the sign of the 15:30-16:00 ET return, so a trade entered at 15:30 ET in the direction of that morning return and exited at 16:00 ET has a positive mean gross return per trade, larger than the CFD spread.",
+  "mechanism": "(a) Late-informed and slow institutional traders and index rebalancers trade near the close in the direction the day's information (largely priced in the overnight gap plus first half hour) set them (Gao, Han, Li and Zhou 2018). (b) Options dealers who are short gamma hedge in the direction of the day's move, and that hedging is concentrated into the close (Baltussen, Da, Lammers and Martens 2021: stronger on negative-gamma days, across about sixty futures markets). Both push the last half hour the same way as the morning.",
+  "instruments": [
+    "US500",
+    "NAS100"
+  ],
+  "timeframes": [
+    "5m"
+  ],
+  "data_needs": [],
+  "entry": "On each regular US trading day with a full session (closing at 16:00 ET), compute the morning return = the close price at 10:00 ET (close of the last bar ending at 10:00 ET) divided by the previous full session's close price at 16:00 ET (close of the last bar ending at 16:00 ET), minus one. If the morning return is above the signal threshold of 0 go long, if below it go short, if exactly equal or either bar is missing do nothing. The order is placed at the close of the bar ending at 15:30 ET and fills at the open of the next bar, i.e. at 15:30 ET (next-open fill). One position per instrument per day; both directions traded.",
+  "exit": "Close the position at the close of the bar ending at 16:00 ET, filled at the open of the next bar, i.e. flat at the 16:00 ET regular close, before the CFD daily break. No stop and no target. Early-close days (no regular 16:00 ET close) and days with no bar starting at 15:30 ET are skipped entirely.",
+  "sizing": "Notional equal to 1.0 times current equity per trade (one position at a time per instrument, no pyramiding), so the per-trade P&L in percent equals the index return from 15:30 to 16:00 ET in percent, net of costs. Costs: spread 0.4 pt on US500 and 1.0 pt on NAS100 (measured), commission 0.",
+  "parameters": [],
+  "extra_parameters_justification": "",
+  "invented_numbers": [
+    {
+      "name": "signal window start (previous close)",
+      "value": "16:00",
+      "why": "previous regular-session close, as in Gao et al. (first half-hour return measured from the prior close, so it includes the overnight gap); also the exit time and the full-session close"
+    },
+    {
+      "name": "signal window end",
+      "value": "10:00",
+      "why": "end of the first half hour of the regular session, from the papers"
+    },
+    {
+      "name": "entry time",
+      "value": "15:30",
+      "why": "start of the last half hour, from the papers"
+    },
+    {
+      "name": "exit time",
+      "value": "16:00",
+      "why": "regular-session close, end of the last half hour; flat before the CFD daily break"
+    },
+    {
+      "name": "signal threshold",
+      "value": 0,
+      "why": "pure sign of the morning return, as in the papers' sign-timing strategy; no tuned threshold. Also the commission (none charged on these CFDs)"
+    },
+    {
+      "name": "notional leverage",
+      "value": 1.0,
+      "why": "1x equity so per-trade P&L reads as the index return; no stop, so risk-based sizing does not apply"
+    },
+    {
+      "name": "US500 spread",
+      "value": 0.4,
+      "why": "measured Pepperstone spread, research/us_index_orb/measure_open_spread.py"
+    },
+    {
+      "name": "NAS100 spread",
+      "value": 1.0,
+      "why": "measured Pepperstone spread, research/us_index_orb/measure_open_spread.py"
+    }
+  ],
+  "lookahead": "The direction uses only two closed bars: the previous session's last bar (closed at 16:00 ET the previous day) and today's bar closing at 10:00 ET, both closed more than five hours before the decision. The order is sent at the close of the bar ending at 15:30 ET and fills at the next bar's open; the exit fills at the open of the bar after the one ending at 16:00 ET. Session times are converted from exchange time (America/New_York, DST-aware) to bar timestamps, so no bar from after 15:30 ET can reach the entry decision. No parameter is fitted; all times come from the papers.",
+  "expected_sign": "both",
+  "expected_size": "Gross edge of roughly 1-3 bp per trade on average (Gao et al. report a predictive slope giving a few bp in the last half hour, larger on high-volatility days), i.e. about 0.6-2 pt on US500 near 6000 and 2-6 pt on NAS100 near 21000; spread costs about 0.7 bp (US500) and 0.5 bp (NAS100) per round trip. Hit rate a little above 50 percent.",
+  "falsifier": "Kill the idea if, on the in-sample window, the mean gross 15:30-16:00 ET return in the signal direction is not positive on both instruments, or if it is positive but net of spread the mean per-trade return is <= 0 on both instruments, or if the sign of the edge flips between the first and second halves of the sample on both instruments (no stable effect post-publication). A positive net result that disappears once the morning-return sign is replaced by a random sign at equal frequency (random baseline) also kills it.",
+  "infra_needs": [],
+  "strategy_path": "",
+  "schema_version": 1
+}

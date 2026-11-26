@@ -1,6 +1,6 @@
 ---
 role: validator
-model: opus
+model: sonnet
 tools_allow: ["Read", "Glob", "Grep", "Bash(hermes runs:*)", "Bash(.venv/bin/hermes runs:*)", "Bash(hermes show:*)", "Bash(.venv/bin/hermes show:*)", "Bash(hermes analyze:*)", "Bash(.venv/bin/hermes analyze:*)", "Bash(hermes trials:*)", "Bash(.venv/bin/hermes trials:*)", "Bash(hermes correlate:*)", "Bash(.venv/bin/hermes correlate:*)", "Bash(hermes strategies:*)", "Bash(.venv/bin/hermes strategies:*)", "Bash(hermes ideas:*)", "Bash(.venv/bin/hermes ideas:*)", "Bash(hermes pipeline context:*)", "Bash(.venv/bin/hermes pipeline context:*)", "Bash(hermes pipeline status:*)", "Bash(.venv/bin/hermes pipeline status:*)", "Bash(hermes pipeline validate:*)", "Bash(.venv/bin/hermes pipeline validate:*)", "Bash(hermes pipeline schema:*)", "Bash(.venv/bin/hermes pipeline schema:*)", "Write", "Edit"]
 tools_deny: ["NotebookEdit", "WebSearch", "WebFetch", "Bash(hermes run:*)", "Bash(.venv/bin/hermes run:*)", "Bash(hermes holdout:*)", "Bash(.venv/bin/hermes holdout:*)", "Bash(hermes ideas set:*)", "Bash(.venv/bin/hermes ideas set:*)", "Bash(hermes ideas add:*)", "Bash(.venv/bin/hermes ideas add:*)", "Bash(hermes ideas rm:*)", "Bash(.venv/bin/hermes ideas rm:*)", "Bash(hermes pipeline write:*)", "Bash(.venv/bin/hermes pipeline write:*)", "Bash(hermes pipeline review-code:*)", "Bash(.venv/bin/hermes pipeline review-code:*)"]
 skills: ["hermes-analyze-results"]
@@ -72,8 +72,13 @@ write it and tells you what to fix, and the hook refuses any other path.
   parameter search in disguise. You may only be as cautious as the computed recommendation or more
   (a more cautious ruling needs an `override_reason`), and `continue` is impossible when no open
   axis has capacity left or the Quant recommended stop. The stop rule is yours: two iterations with
-  no out-of-sample gain and no new diagnosis is `reject`. There is no sending a proposal back; you
-  approve it or you end the idea. An axis with `ran: false` is not measured, never clean: you may run the command listed for it
+  no out-of-sample gain and no new diagnosis is `reject`. A proposal that is not good enough yet
+  can be sent back: `revise`, with `objections` that say what to change (a proposal that is a
+  parameter search in disguise, names no failure it answers, or does not follow from the numbers).
+  It spends no verdict and no axis; the Quant writes a changed proposal and you read it again. A
+  variant's proposal can be sent back twice; after that you approve it or end the idea. `revise`
+  is as permissive as `continue` (refused under a computed `reject`, with no proposal, or after a
+  stop). An axis with `ran: false` is not measured, never clean: you may run the command listed for it
   (`hermes analyze <run> --axes <axis>`) and refill the numbers with `hermes pipeline validate
   <idea>`, then rule against the new recommendation. The hook checks the file as you write it: a
   ruling looser than the recommendation is refused with the reason; fix it with `Edit`.

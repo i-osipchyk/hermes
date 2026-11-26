@@ -106,6 +106,26 @@ def test_a_crash_is_a_run_error_that_sends_the_variant_to_fix(lab):
     assert state(p, idea).phase == "fix_variant"
 
 
+@pytest.mark.parametrize("failure", [ConnectionError("no route"), TimeoutError("read timed out"),
+                                     OSError(28, "No space left on device")])
+def test_a_failure_of_the_machine_is_a_stall_not_a_strategy_crash(lab, failure):
+    p, runner, idea = lab
+    approve_file(p, idea)
+    runner.fail = failure
+    out = p.driver._perform(idea, STEP)
+    assert out["outcome"] == "stalled"
+    assert ReviewLog(p.store.root, idea).entries("run_error") == []     # the Quant has nothing to fix
+    assert state(p, idea).phase == "run_and_measure"
+
+
+def test_a_strategy_that_reads_a_missing_file_is_still_a_crash_to_fix(lab):
+    p, runner, idea = lab
+    approve_file(p, idea)
+    runner.fail = FileNotFoundError("levels.csv")
+    p.driver._perform(idea, STEP)
+    assert len(ReviewLog(p.store.root, idea).entries("run_error")) == 1
+
+
 def test_a_variant_that_never_trades_is_a_run_error(lab):
     p, runner, idea = lab
     approve_file(p, idea)

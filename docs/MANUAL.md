@@ -196,7 +196,8 @@ later variants may change; `v0` is the rule as specified; each variant is writte
 look-ahead, read, run and measured by the driver (`measurements.json`: N_eff, DSR, null p, what was
 **not measured** and the command that would measure it, whether it duplicates an earlier cluster);
 the Quant then proposes the next variant (one open axis, each at most twice) from the numbers,
-and the Validator's `continue` approves it, `reject` or `ready_for_unlock` ends the loop. A crash
+and the Validator's `continue` approves it, `revise` sends it back to the Quant with objections (twice at
+most per variant), `reject` or `ready_for_unlock` ends the loop. A crash
 of a variant is a `run_error` in `reviews.jsonl`, not a stall. The recommendation (computed, in
 `validation.json`) can only be tightened by the Validator's ruling. After a ruling that ends the
 loop the verdict is read-only on disk. `hermes pipeline validate <id>` refills the numbers after an

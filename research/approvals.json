@@ -1,0 +1,56 @@
+[
+  {
+    "id": "adcc9ac1",
+    "idea": "17ea76f4",
+    "kind": "other",
+    "question": "driver_stalled at write_spec after 3 attempt(s): spec.json was not written",
+    "recommendation": "read run.jsonl and the artifacts; fix or deny to park",
+    "evidence": [
+      "research/ideas/17ea76f4/run.jsonl"
+    ],
+    "estimate": null,
+    "digest": null,
+    "branch": null,
+    "status": "approved",
+    "created_at": "2026-11-17T16:30:03.131587+00:00",
+    "answered_at": "2026-11-17T17:59:53.904273+00:00",
+    "answered_by": "owner",
+    "note": "write path fixed"
+  },
+  {
+    "id": "fe2a9b72",
+    "idea": "17ea76f4",
+    "kind": "other",
+    "question": "driver_stalled at run_variants after 3 attempt(s): You've hit your 5-hour limit \u00b7 resets 9:10pm (Europe/Paris)",
+    "recommendation": "read run.jsonl and the artifacts; fix or deny to park",
+    "evidence": [
+      "research/ideas/17ea76f4/run.jsonl"
+    ],
+    "estimate": null,
+    "digest": null,
+    "branch": null,
+    "status": "approved",
+    "created_at": "2026-11-17T18:32:24.187722+00:00",
+    "answered_at": "2026-11-17T19:51:25.343208+00:00",
+    "answered_by": "owner",
+    "note": "5-hour limit, not a failure"
+  },
+  {
+    "id": "1a56cb19",
+    "idea": "17ea76f4",
+    "kind": "other",
+    "question": "driver_stalled at run_variants after 3 attempt(s): variants not run: v1, v3",
+    "recommendation": "read run.jsonl and the artifacts; fix or deny to park",
+    "evidence": [
+      "research/ideas/17ea76f4/run.jsonl"
+    ],
+    "estimate": null,
+    "digest": null,
+    "branch": null,
+    "status": "approved",
+    "created_at": "2026-11-17T20:40:58.592396+00:00",
+    "answered_at": "2026-11-17T20:52:09.447223+00:00",
+    "answered_by": "owner",
+    "note": "variant files need review; fixed"
+  }
+]

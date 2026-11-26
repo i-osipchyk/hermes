@@ -11,7 +11,9 @@ Per iteration the phases run in this order: ``write_variant``, ``check_lookahead
 ``run_and_measure``, ``reflect_iteration`` (skipped when the computed recommendation is
 ``reject`` or no axis has capacity left), ``review_iteration``, then ``done`` on a ``reject`` or
 ``ready_for_unlock`` verdict. A ``continue`` verdict is the approval of the next proposal, which
-starts the next iteration.
+starts the next iteration. A ``revise`` ruling sends the proposal back instead: an objected
+``proposal`` entry, after which ``reflect_iteration`` runs again until the proposal changes (at most
+``MAX_PROPOSAL_ROUNDS`` times per variant; then the Validator approves it or ends the idea).
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ LOOKAHEAD = "lookahead"
 CODE = "code"
 RUN_ERROR = "run_error"
 TERMINAL = ("reject", "ready_for_unlock")
+MAX_PROPOSAL_ROUNDS = 2          # times the Validator may send one variant's proposal back
 
 
 @dataclass(frozen=True)
@@ -63,6 +66,21 @@ def record_proposal(store: Any, idea_id: str, p: Proposal, *, reviewer: str,
         PROPOSAL, subject=proposal_hash(p), approved=True, objections=[], reviewer=reviewer,
         iteration=p.iteration, axis=p.axis, variant_name=p.variant_name, change=p.change,
         **extra)
+
+
+def record_proposal_objection(store: Any, idea_id: str, p: Proposal, objections: list[str], *,
+                              reviewer: str, **extra: Any) -> dict:
+    """The Validator sends the proposal back: it is read again only once it has changed."""
+    return ReviewLog(store.root, idea_id).append(
+        PROPOSAL, subject=proposal_hash(p), approved=False, objections=objections,
+        reviewer=reviewer, iteration=p.iteration, axis=p.axis, variant_name=p.variant_name,
+        change=p.change, **extra)
+
+
+def proposal_objections(log: ReviewLog, iteration: int) -> list[dict]:
+    """The times the proposal for variant ``iteration`` was sent back, oldest first."""
+    return [e for e in log.entries(PROPOSAL, iteration, any_iteration=False)
+            if e["verdict"] == "objected"]
 
 
 def approved_proposals(log: ReviewLog) -> list[dict]:
@@ -128,4 +146,8 @@ def loop_state(idea: Any, spec: Any, store: Any, *,
     proposal = store.read(idea.id, "proposal")
     if proposal is None or proposal.iteration != n + 1:
         return state("reflect_iteration")
+    sent_back = log.current(PROPOSAL, n + 1)
+    if sent_back is not None and sent_back["verdict"] == "objected" \
+            and sent_back["subject"] == proposal_hash(proposal):
+        return state("reflect_iteration")        # sent back and not yet changed
     return state("review_iteration")

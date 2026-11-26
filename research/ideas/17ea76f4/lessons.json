@@ -1,0 +1,54 @@
+{
+  "tested": {
+    "clusters": [
+      "bdb57cfbc4928cba",
+      "294d418dd8313a9a",
+      "f6a45d500c132bc7",
+      "3ee8988a9ccf12a3"
+    ],
+    "runs": [
+      "bdb57cfbc4928cba",
+      "378895772cdea74d",
+      "f6a45d500c132bc7",
+      "3ee8988a9ccf12a3",
+      "294d418dd8313a9a",
+      "0e82b15b628dd09d",
+      "e0e5190f4563d4ae",
+      "820f62c715672601",
+      "7e8e8539140bfacc",
+      "73af792f70911444"
+    ]
+  },
+  "outcome": "Rejected, no edge. The 0-parameter sign rule (prev 16:00 ET close to 10:00 ET sign, traded 15:30-16:00 ET) lost on both Pepperstone CFDs over 2018-02 to the holdout, 1554 trades each: US500 Sharpe -1.15 PF 0.80 WR 45.6%, NAS100 -0.67 PF 0.89 WR 48.3%. Filtering to large-|morning| days (v1) did not help (-1.18 / -0.71) and a 1h hold (v3) was still negative (-0.89 / -0.20). Candidate DSR 0.035, null p 0.68. Unconditional Gao et al. intraday momentum is not present on these instruments in 2018-2024.",
+  "failure": {
+    "kind": "no_edge",
+    "assumption": "the sign of the previous-close-to-10:00 ET return predicts the sign of the 15:30-16:00 ET return on US500/NAS100 (Gao et al. 2018 market intraday momentum), with a positive mean per trade larger than the spread",
+    "detail": "In-sample 2018-02-27..2024-05-30/31, pepperstone 5m, 1554 trades per instrument. Baseline US500 Sharpe -1.15, NAS100 -0.67, win rates below 50%. v1 large-morning filter -1.18 / -0.71; v3 1h hold -0.89 / -0.20. Candidate DSR 0.035 (n_eff 4, inflated by a malformed 0-trade run), null p 0.68. Falsifier met on the net-mean clause on both instruments. Gross not split (costs axis not run), but spread is too small to explain the losses. The published effect was strongest pre-2013; post-2018 on CFD quotes it is absent or reversed."
+  },
+  "would_change_my_mind": "A gross (pre-spread) per-trade mean that is positive on both instruments (hermes analyze 3ee8988a9ccf12a3 --axes costs) would mean costs, not direction, killed it; I doubt it since ~0.5-0.7 bp of spread cannot produce Sharpe -0.7 to -1.2 with sub-50% win rates. More convincing: the effect reappearing when conditioned on dealer gamma being negative (the Baltussen et al. mechanism), with a positive mean on that subset and a negative or zero one on positive-gamma days. An unconditional result on futures data with the real 16:00 close auction rather than CFD quotes would also reopen it.",
+  "next_hypotheses": [
+    {
+      "title": "Intraday momentum only on negative dealer-gamma days (US500)",
+      "hypothesis": "Baltussen et al. (2021) attribute market intraday momentum to short-gamma option dealers hedging into the close. If the unconditional effect is gone because dealers have mostly been long gamma since 2018 (the 0DTE/overwriting era), the morning-sign rule should still work on days when aggregate S&P dealer gamma is negative and fail or reverse on positive-gamma days. Test: same 15:30-16:00 ET rule on US500, split by the sign of a published daily gamma-exposure estimate known before the open. Needs a dated GEX data source (e.g. SqueezeMetrics); kill it if the negative-gamma subset is not positive net of spread.",
+      "informed_by": []
+    },
+    {
+      "title": "Last-half-hour reversal of the morning move on US index CFDs",
+      "hypothesis": "Over 2018-2024 the morning-sign rule had win rates below 50% and Sharpe -0.7 to -1.2 on both US500 and NAS100, which is a reversal, not noise around zero. Mechanism: post-2018 the close is dominated by MOC auction imbalance offset and liquidity providers leaning against the day's move, while dealer gamma is mostly long, which dampens rather than extends trends. Because this sign was observed on the in-sample window, it must not be scored there: test the fade (short after an up morning, long after a down one, 15:30-16:00 ET) only on data this idea never touched, e.g. another index CFD (GER40 cash close, UK100) or a later window, and kill it if the mean net return there is not positive.",
+      "informed_by": []
+    }
+  ],
+  "infra_gaps": [
+    "The costs axis was not run, so gross vs net was never split; the verdict leans on an argument about spread size instead of a number. The driver should run costs on the candidate whenever the falsifier names gross return.",
+    "Runs 294d418dd8313a9a and 73af792f70911444 have start 2026-01-01 after end 2024-05-30 (0 trades). The run path accepts start > end and records it; 294d418 then counted as its own cluster and inflated n_eff from 3 to 4. hermes run should refuse start >= end.",
+    "The data check recorded 6000 US500 bars and 2000 NAS100 bars (NAS100 only 2022-12..2023-01) as state ok, which is far short of the in-sample window the plan needed; the check should compare coverage against the intended window, not just existence.",
+    "No dealer-gamma / GEX data source in Hermes, so the mechanism the strongest paper uses (negative-gamma days) cannot be conditioned on."
+  ],
+  "surprises": [
+    "Win rates are below 50% on both instruments (45.6% US500, 48.3% NAS100) over 1554 trades: the rule does not merely fail to beat costs, the last half hour tends to go against the morning sign. That is the opposite of the published sign.",
+    "The high-|morning| filter, where the papers say the effect concentrates, was no better than the baseline, so the volatility-regime rescue in the original hypothesis is also falsified.",
+    "Extending the hold to 1h (from 15:00) was less negative, especially on NAS100 (-0.20), consistent with the damage being concentrated in the final 30 minutes, i.e. the close itself."
+  ],
+  "written_at": "2026-11-17T21:10:31.062651+00:00",
+  "schema_version": 1
+}

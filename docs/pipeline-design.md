@@ -21,14 +21,14 @@ validation must assume the search is adversarial to itself.
 
 | Role | Does | Model |
 |---|---|---|
-| Researcher | Literature for a general idea, or turns a concrete idea into a falsifiable claim. Every idea needs a source link. | Opus |
-| Strategist (PM) | Maintains `research/thesis.md` (what works, what fails, recurring mechanisms, open questions); proposes hypotheses from it. | Opus |
-| Validator (skeptic) | Reviews test plans; interprets `hermes analyze`. A different agent from the one that wrote the strategy. `validation.json` is read-only for the Quant. | Opus |
+| Researcher | Literature for a general idea, or turns a concrete idea into a falsifiable claim. Every idea needs a source link. | Sonnet |
+| Strategist (PM) | Maintains `research/thesis.md` (what works, what fails, recurring mechanisms, open questions); proposes hypotheses from it. | Sonnet |
+| Validator (skeptic) | Reviews test plans; interprets `hermes analyze`. A different agent from the one that wrote the strategy. `validation.json` is read-only for the Quant. | Sonnet |
 | Quant | Writes the strategy and runs variants (`hermes-strategy`, `hermes-research`). | Sonnet |
 | Developer | Extends Hermes when infrastructure is missing (`hermes-extend`, built with `tdd`). | Sonnet |
 | Mechanical | Bookkeeping: ledger and ideas updates, file hand-offs. | Haiku |
 
-No Fable for now. The agents run on a Claude Code subscription: there is no dollar ceiling, the
+No Fable and no Opus for now (all roles run on Sonnet since 2026-11-26 to save credits; Mechanical stays on Haiku, which is cheaper). The agents run on a Claude Code subscription: there is no dollar ceiling, the
 only cap is the token limit. When it is hit the run is parked as resumable and continues after
 the reset.
 
