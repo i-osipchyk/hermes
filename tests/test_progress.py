@@ -253,3 +253,49 @@ def test_the_log_command_prints_the_tail(proj, capsys):
                  "--approvals-file", str(proj.cfg.approvals_file)])
     shown = capsys.readouterr().out.strip().splitlines()
     assert code == 0 and 1 <= len(shown) <= 3
+
+
+# --- how much of the agent is shown (ADR-0021) --------------------------------------------
+
+
+def _thinking(text):
+    return _assistant({"type": "thinking", "thinking": text})
+
+
+def _result(content, is_error=False):
+    return {"type": "user", "message": {"content": [{
+        "type": "tool_result", "content": content, "is_error": is_error}]}}
+
+
+def test_brief_is_unchanged_and_hides_thinking_and_results():
+    assert describe_event(_thinking("pondering")) == []
+    assert describe_event(_result("42 rows")) == []
+    out = describe_event(_assistant({"type": "text", "text": "line one\nline two"}))
+    assert out == ['says  "line one"']
+
+
+def test_normal_shows_thinking_and_the_whole_of_what_the_agent_says():
+    assert describe_event(_thinking("first\nsecond"), "normal") == ["💭  first", "    second"]
+    out = describe_event(_assistant({"type": "text", "text": "line one\nline two"}), "normal")
+    assert out == ["says  line one", "      line two"]
+
+
+def test_normal_shows_the_head_of_a_result_and_full_shows_all_of_it():
+    body = "\n".join(f"row {i}" for i in range(10))
+    normal = describe_event(_result(body), "normal")
+    assert normal[0] == "→  row 0" and normal[-1].strip() == "… 6 more line(s)"
+    assert len(describe_event(_result(body), "full")) == 10
+
+
+def test_normal_cuts_a_huge_block_and_full_does_not():
+    text = "x" * 5000
+    assert len(describe_event(_thinking(text), "normal")[0]) < 1600
+    assert len(describe_event(_thinking(text), "full")[0]) > 5000
+
+
+def test_progress_logs_what_its_detail_level_shows(tmp_path):
+    p = Progress(tmp_path, detail="normal")
+    p.activity("i1", _thinking("the guard keeps tripping"))
+    assert "💭  the guard keeps tripping" in p.log_path("i1").read_text()
+    with pytest.raises(ValueError):
+        Progress(tmp_path, detail="loud")

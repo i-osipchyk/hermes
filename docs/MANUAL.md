@@ -208,6 +208,20 @@ range, and the run takes `--advisor-approval <id>`. A missing capability becomes
 in a worktree; approving the parked `dev_merge`/`engine_semantics` merges it **locally** after both
 gates re-run (`HERMES_DEV_BASE` sets the base branch, default `master`). Nothing pushes.
 
+### Watching a run, and what it leaves behind (ADR-0021)
+
+`run` and `step` narrate on stderr and into `research/ideas/<id>/pipeline.log`: each step with its
+role and model, the agent's reasoning (`💭`) and text, every tool it calls, the head of each result
+(`→`), every refused call (`⚠`), and what verification rejected. `--detail brief|normal|full`
+chooses how much (default `normal`). From a Claude Code session, start the run in the background and
+follow the log, so lines arrive as they are written instead of when the command exits (the
+`hermes-pipeline` skill has the recipe).
+
+Every agent attempt is also **recorded** in `research/ideas/<id>/transcripts/`: the exact prompt,
+then every event, with secrets masked; not committed. `run.jsonl` rows name the file.
+`hermes pipeline trace <id>` lists them and `trace <id> --step N` replays one: what it was asked,
+what it thought, what it ran. Use it before guessing why a step failed verification.
+
 ### The pipeline CLI
 
 `hermes pipeline status` is the queue: the backlog by status, pending approvals, ideas waiting

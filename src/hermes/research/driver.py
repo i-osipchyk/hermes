@@ -63,9 +63,10 @@ from .pipeline import Action, next_action
 from .progress import Progress
 from .reads import ReadsLog
 from .reviews import open_log
-from .roles import STEP_ROLE, RoleRunner, RunResult, load_role
+from .roles import ROLES_DIR, STEP_ROLE, RoleRunner, RunResult, load_role
 from .source_catalogue import preflight
 from .spec_review import MAX_SPEC_ROUNDS, spec_rounds, spec_state
+from .transcripts import TranscriptSink, header_fields, secret_values
 from .trials import TrialRegistry
 from .validation_fill import REQUIRED_AXES, fill_loop, unmeasured_required
 from .violations import ViolationLog
@@ -81,6 +82,14 @@ TRANSITION_STEPS = {"mark_quantified": "quantified", "mark_coded": "coded",
 _DRIVER_STEPS = (*TRANSITION_STEPS, "reject_idea", "unlock_holdout",
                  "request_forward_test", "spawn_children", "fetch_data", "check_lookahead",
                  "run_and_measure")
+
+
+def _rel(path: Path, base: Path) -> str:
+    """``path`` relative to the ideas folder (what ``run.jsonl`` stores), or as given."""
+    try:
+        return str(path.relative_to(base))
+    except ValueError:
+        return str(path)
 
 
 def _model(role: str) -> str:
@@ -615,7 +624,8 @@ class Driver:
                 self._say(idea_id, f"⏸ {detail}", 1)
                 self._log(idea_id, step=step, role=role, model=result.model, attempt=attempt,
                           outcome="paused", duration_s=took, tokens=result.tokens,
-                          session_id=result.session_id, reset_at=result.reset_at,
+                          session_id=result.session_id, transcript=result.transcript,
+                          turns=result.turns, denials=result.denials, reset_at=result.reset_at,
                           reason=result.reason or "limit")
                 return {"step": step, "role": role, "outcome": "paused", "detail": detail}
             problems = [result.error or "the role reported failure"] if not result.ok \
@@ -628,7 +638,8 @@ class Driver:
                     problems = [getattr(e, "output", None) or str(e)]
             self._log(idea_id, step=step, role=role, model=result.model, attempt=attempt,
                       outcome="verified" if not problems else "failed: " + "; ".join(problems)[:200],
-                      duration_s=took, tokens=result.tokens, session_id=result.session_id)
+                      duration_s=took, tokens=result.tokens, session_id=result.session_id,
+                      transcript=result.transcript, turns=result.turns, denials=result.denials)
             if problems:
                 self._say(idea_id, "✘ not accepted:", 1)
                 for p in problems:
@@ -653,17 +664,42 @@ class Driver:
         again (it is not the step's fault, so it does not use an attempt); the waits are bounded,
         and what is left over pauses the run."""
         waits = list(self.cfg.transient_backoff)
-        while True:
-            result = self.runner.run(role, idea_id, step, prompt, cwd=cwd,
-                                     on_event=lambda ev: self.progress.activity(idea_id, ev))
-            if result.reason != "transient" or not waits:
-                return result
-            wait = waits.pop(0)
-            self._say(idea_id, f"⏳ network or service trouble ({(result.error or '')[:100]}); "
-                      f"waiting {wait:.0f}s, then the same attempt again (not counted)", 1)
-            self._log(idea_id, step=step, role=role, attempt=attempt, outcome="transient",
-                      detail=(result.error or "")[:200], waited_s=wait)
-            self.cfg.sleep(wait)
+        sink = self._open_transcript(role, idea_id, step, prompt, attempt)
+        on_event = self._on_event(idea_id, sink)
+        try:
+            while True:
+                result = self.runner.run(role, idea_id, step, prompt, cwd=cwd, on_event=on_event)
+                if result.reason != "transient" or not waits:
+                    return replace(result, transcript=_rel(sink.path, self.cfg.ideas_dir))
+                wait = waits.pop(0)
+                self._say(idea_id, f"⏳ network or service trouble ({(result.error or '')[:100]}); "
+                          f"waiting {wait:.0f}s, then the same attempt again (not counted)", 1)
+                self._log(idea_id, step=step, role=role, attempt=attempt, outcome="transient",
+                          detail=(result.error or "")[:200], waited_s=wait)
+                self.cfg.sleep(wait)
+        finally:
+            sink.close()
+
+    def _open_transcript(self, role: str, idea_id: str, step: str, prompt: str,
+                         attempt: int) -> TranscriptSink:
+        """The attempt's record (ADR-0021): the exact prompt first, then every event. A failure
+        to write it warns and never stops the step."""
+        sink = TranscriptSink(
+            TranscriptSink.next_path(self.cfg.ideas_dir, idea_id, step, attempt),
+            secrets=secret_values(), warn=lambda m: self._say(idea_id, f"⚠ {m}", 1))
+        try:
+            rd = load_role(role)
+            sink.header(**header_fields(rd, idea=idea_id, step=step, attempt=attempt,
+                                        prompt=prompt, roles_dir=ROLES_DIR, repo=self.cfg.repo))
+        except Exception as e:  # noqa: BLE001 — observability must not break the run
+            sink.warn(f"transcript header not written ({e}); the step continues")
+        return sink
+
+    def _on_event(self, idea_id: str, sink: TranscriptSink):
+        def handle(ev: dict) -> None:
+            sink.event(ev)
+            self.progress.activity(idea_id, ev)
+        return handle
 
     # --- a ceiling per idea, across invocations ----------------------------------------
 

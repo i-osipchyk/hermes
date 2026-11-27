@@ -41,3 +41,6 @@ research/aero/logs/
 # advisory lock files (flock): ideas.lock, approvals.lock, research/ideas/<id>/.driver.lock
 research/*.lock
 research/ideas/*/.driver.lock
+
+# Per-step agent transcripts (prompt + raw stream, ADR-0021): bulky, may hold data
+research/ideas/*/transcripts/

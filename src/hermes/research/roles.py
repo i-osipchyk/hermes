@@ -87,6 +87,7 @@ class RunResult:
     turns: int = 0
     denials: int = 0                     # tool calls the permission guard refused
     reason: str = ""                     # "limit" | "auth" | "transient" when not the step's fault
+    transcript: str = ""                 # the attempt's transcript file (set by the driver)
 
 
 class RoleRunner(Protocol):

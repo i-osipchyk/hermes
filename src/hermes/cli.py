@@ -1257,7 +1257,8 @@ def _pipeline_run(args: argparse.Namespace, action: str) -> int:
         strategies_dir=Path(args.dir), repo=Path.cwd(),
         max_steps=1 if action == "step" else args.max_steps)
     from .research.progress import Progress
-    progress = Progress(cfg.ideas_dir, stream=None if args.quiet else sys.stderr)
+    progress = Progress(cfg.ideas_dir, stream=None if args.quiet else sys.stderr,
+                        detail=args.detail)
     driver = Driver(cfg, _aim_hooks(_make_runner(), cfg), devflow=_devflow(args), progress=progress)
     summary = driver.run(args.idea, until=getattr(args, "until", None),
                          dry_run=getattr(args, "dry_run", False))
@@ -1466,6 +1467,23 @@ def cmd_pipeline(args: argparse.Namespace) -> int:
                                  f"(`hermes pipeline run {idea.id}` writes it)")
             tail = path.read_text().splitlines()[-args.lines:]
             _emit({"idea": idea.id, "path": str(path), "lines": tail}, args.json, tail)
+            return EXIT_OK
+
+        if action == "trace":
+            from .research import transcripts as tr
+            idea = book.get(args.idea)
+            found = tr.list_transcripts(args.ideas_dir, idea.id)
+            if args.step is None:
+                names = [p.name for p in found]
+                _emit({"idea": idea.id, "transcripts": names}, args.json,
+                      names or [f"no transcripts for {idea.id} yet"])
+                return EXIT_OK
+            path = tr.find_transcript(args.ideas_dir, idea.id, args.step)
+            if path is None:
+                raise SystemExit(f"hermes: no transcript {args.step} for {idea.id} "
+                                 f"(`hermes pipeline trace {idea.id}` lists them)")
+            _emit({"idea": idea.id, "path": str(path), "events": list(tr.read_transcript(path))},
+                  args.json, tr.render_transcript(path, args.detail))
             return EXIT_OK
 
         if action == "schema":
@@ -1812,6 +1830,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("review-code", "the Validator's reading of a strategy file against the spec"),
         ("submit-code", "queue a strategy file for the Validator's review (a new variant's)"),
         ("log", "the narrated log of what the pipeline did for an idea (pipeline.log)"),
+        ("trace", "a step's transcript: the exact prompt, the agent's reasoning, tools, results"),
         ("schema", "a JSON example of an artifact an agent writes"),
         ("data-check", "can the data the spec names be had? prints; the driver records it"),
         ("hook", "Claude Code hook for an agent session: pre = path gate, post = check and commit"),
@@ -1821,7 +1840,7 @@ def build_parser() -> argparse.ArgumentParser:
         q = psub.add_parser(name, help=helptext)
         if name in ("context", "reopen", "write", "run", "step",
                     "validate", "data-check", "review-code", "submit-code", "extension", "estimate-advisor",
-                    "log"):
+                    "log", "trace"):
             q.add_argument("idea", help="idea id or unique prefix")
         if name == "submit-code":
             q.add_argument("--strategy", required=True, help="the strategy name (the file stem)")
@@ -1842,9 +1861,17 @@ def build_parser() -> argparse.ArgumentParser:
         if name == "data-check":
             q.add_argument("--probe", action="store_true",
                            help="fetch a week of bars from each reachable source to confirm")
+        if name == "trace":
+            q.add_argument("--step", type=int, metavar="N",
+                           help="the transcript number (omit to list them)")
+            q.add_argument("--detail", choices=["brief", "normal", "full"], default="full")
         if name in ("run", "step"):
             q.add_argument("--quiet", action="store_true",
                            help="no progress on stderr (pipeline.log is still written)")
+            q.add_argument("--detail", choices=["brief", "normal", "full"], default="normal",
+                           help="how much of the agent to show and log: brief = tool calls; "
+                                "normal = + its reasoning, text and the head of each result; "
+                                "full = uncut (default normal)")
         if name == "run":
             q.add_argument("--until", metavar="STEP", help="stop before this step")
             q.add_argument("--max-steps", type=int, default=40)

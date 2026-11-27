@@ -35,12 +35,26 @@ no axis left, skips the Quant. A variant that crashes or never trades is a `run_
 ## What you see while it runs
 
 `run` narrates on stderr (stdout stays one JSON document with `--json`; `--quiet` silences it): a
-timestamped line per step with its role and model, each tool the agent calls (the command, the file,
-the search), what it says in a sentence, every tool call the permission guard **refused** (`⚠`), the
-time, tokens and turns, what verification rejected and why, retries, parks and the end. The same lines
-go to `research/ideas/<id>/pipeline.log`: `tail -f` it from a second terminal, or
-`hermes pipeline log <idea> -n 60`. The full transcript of a step is the `session_id` in `run.jsonl`
-(`~/.claude/projects/<cwd>/<session_id>.jsonl`).
+timestamped line per step with its role and model, what the agent **thinks** (`💭`) and says, each
+tool it calls (the command, the file, the search), the head of each result (`→`), every call the
+permission guard **refused** (`⚠`), the time, tokens and turns, what verification rejected and why,
+retries, parks and the end. `--detail brief|normal|full` sets how much (default `normal`; `brief` is
+tool calls only, `full` is uncut). The same lines go to `research/ideas/<id>/pipeline.log`.
+
+**In Claude Code, run it so you can watch it.** A Bash call returns only when the command exits, so
+a long run looks silent. Start the run in the background and follow the log:
+
+1. `.venv/bin/hermes pipeline run <id> --quiet --detail normal` with `run_in_background`
+   (`--quiet` keeps stderr out of the way; the log gets the same lines).
+2. Monitor `tail -f research/ideas/<id>/pipeline.log`, so each line lands in the session as it is
+   written. When the run exits you are told; read its summary then.
+3. Quote the `💭` and `says` lines when you tell the user what a step decided and why.
+
+**The record.** Every attempt leaves `research/ideas/<id>/transcripts/<NNN>-<step>-a<n>.jsonl`:
+the exact prompt, then every event (secrets masked, not committed; ADR-0021). `run.jsonl` rows name
+it (`transcript`). `hermes pipeline trace <id>` lists them; `hermes pipeline trace <id> --step N
+[--detail brief|normal|full] [--json]` shows the prompt, the reasoning, the tool calls and results.
+Use it when a step failed verification and you need to know what the agent was told.
 
 ## What `run` tells you
 
