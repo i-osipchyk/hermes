@@ -181,6 +181,42 @@ def test_the_candidate_is_the_cluster_with_the_best_sharpe(env):
     assert best_candidate("nobody", ledger=env.ledger, registry=env.registry) == ("", None)
 
 
+def _set_sharpe(env, key, sharpe):
+    path = env.ledger.path / key / "result.json"
+    doc = json.loads(path.read_text())
+    doc["metrics"]["sharpe"] = sharpe
+    path.write_text(json.dumps(doc))
+
+
+def test_the_candidate_is_the_best_member_of_a_cluster_not_its_first(env):
+    # seeds 1 and 51 enter on the same days and sides: one cluster, one bet for deflation
+    env.run("k1", "v1", 1)
+    env.run("k2", "v3", 51)
+    _set_sharpe(env, "k2", 1.4)
+    (c,) = env.registry.clusters(env.idea)
+    assert c.keys == ["k1", "k2"] and c.representative == "k1"
+    key, sharpe = best_candidate(env.idea, ledger=env.ledger, registry=env.registry)
+    assert (key, sharpe) == ("k2", 1.4)
+    assert env.fill("k2").candidate_run == "k2"
+
+
+def test_an_earlier_cluster_member_stays_the_candidate_when_it_is_better_or_tied(env):
+    env.run("k1", "v1", 1)
+    env.run("k2", "v3", 51)
+    _set_sharpe(env, "k2", 0.8)                              # tied with k1: the earlier wins
+    assert best_candidate(env.idea, ledger=env.ledger, registry=env.registry)[0] == "k1"
+    _set_sharpe(env, "k2", 0.3)
+    assert best_candidate(env.idea, ledger=env.ledger, registry=env.registry)[0] == "k1"
+
+
+def test_the_number_of_effective_trials_is_unchanged_by_who_the_candidate_is(env):
+    env.run("k1", "v1", 1)
+    env.run("k2", "v3", 51)
+    before = env.registry.effective_trials(env.idea).n_eff
+    _set_sharpe(env, "k2", 1.4)
+    assert env.registry.effective_trials(env.idea).n_eff == before
+
+
 def test_unmeasured_required_lists_only_what_a_stored_analysis_lacks(env):
     env.run("k1", "v1", 1)
     assert unmeasured_required(env.ledger, "k1") == ["validation", "deflation", "null", "costs"]

@@ -34,14 +34,21 @@ def _holdout_state(store: Any, idea_id: str) -> str:
 
 
 def best_candidate(idea_id: str, *, ledger: Any, registry: Any) -> tuple[str, float | None]:
-    """The trial cluster representative with the best Sharpe: the run the verdict, and the
-    holdout, would rest on. ``("", None)`` when the idea has no trials."""
+    """The trial with the best Sharpe: the run the verdict, and the holdout, would rest on.
+    ``("", None)`` when the idea has no trials.
+
+    Every member of every cluster competes, not only each cluster's first trial. A cluster is one
+    *bet* for deflation (ADR-0013: it counts once in ``N_eff``), but its members are different
+    strategies with different results, and a later one (a better entry on the same days) is the
+    one the idea would be judged on. Taking the first member would judge, and spend the holdout
+    on, a variant the loop had already improved on. Ties go to the earlier trial."""
     best_key, best_sharpe = "", None
     for c in registry.clusters(idea_id):
-        rec = ledger.load(c.representative)
-        sharpe = (rec.metrics.get("sharpe") if rec else None)
-        if sharpe is not None and (best_sharpe is None or sharpe > best_sharpe):
-            best_key, best_sharpe = c.representative, sharpe
+        for key in c.keys:
+            rec = ledger.load(key)
+            sharpe = (rec.metrics.get("sharpe") if rec else None)
+            if sharpe is not None and (best_sharpe is None or sharpe > best_sharpe):
+                best_key, best_sharpe = key, sharpe
     return best_key, best_sharpe
 
 

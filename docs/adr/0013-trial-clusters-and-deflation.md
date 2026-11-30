@@ -21,6 +21,12 @@ can also launder trials: a "new" idea on the same data that was informed by a re
   `informed_by` is the agent's declaration, audited against a read log of what its session
   actually opened; the union is used and any mismatch goes to the Validator.
   A child idea written by Reflection inherits `parent` and `informed_by` automatically.
+- **The candidate is the best trial, not a cluster's first.** A cluster is one bet for `N_eff` and
+  for the variance in the deflated Sharpe, but the run the verdict and the holdout rest on is the
+  best-Sharpe trial among all members of all clusters (ties to the earlier). Taking a cluster's
+  first member would judge, and spend the one look on, a variant the loop had already improved
+  on (idea `bc24e65d`: v3's confirmed-close entry shared v1's cluster, so the pipeline would have
+  unlocked v1). Amended 2026-11-30.
 - If an earlier result was *not* used, it does not count. A gold trend strategy that informed a
   gold mean-reversion idea deflates it; an unrelated one does not.
 - The deflated Sharpe ratio (Bailey and López de Prado) uses `N_eff` and the variance of the

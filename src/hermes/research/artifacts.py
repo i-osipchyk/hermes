@@ -140,7 +140,7 @@ class Validation:
                              # than ``recommendation``
     recommendation: str = ""             # computed by hermes (validation_fill); immutable to the agent
     recommendation_reason: str = ""
-    candidate_run: str = ""              # the cluster representative the holdout would be spent on
+    candidate_run: str = ""              # the best-Sharpe trial the holdout would be spent on
     rationale: str = ""                  # the Validator's reading (judgement)
     override_reason: str = ""            # why the verdict is more cautious than the recommendation
     failure: dict | None = None          # {kind, assumption, detail}; required for ``reject``
