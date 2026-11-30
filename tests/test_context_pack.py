@@ -192,3 +192,22 @@ def test_a_later_variant_comes_with_its_diff_against_the_last_approved_one(lab):
                     reviewer="validator")
     d = build_context(lab["idea"].id, strategies_dir=sdir, **args)["variant_diff"]
     assert (d["variant"], d["base"]) == ("base_v1", "base") and "+y = 2" in d["diff"]
+
+
+def test_a_retracted_crash_is_not_listed_as_something_to_fix(lab):
+    """A retraction is an approving entry with no objection: reading ``objections[0]`` of it
+    crashed ``hermes pipeline context`` and stopped a live run."""
+    from hermes.research.loop import retract_run_error
+    from hermes.research.reviews import ReviewLog
+
+    idea = lab["idea"]
+    log = ReviewLog(lab["store"].root, idea.id)
+    log.append("run_error", subject="h1", approved=False, objections=["KeyError: 'close'"],
+               reviewer="hermes", iteration=0, strategy="s1")
+    log.append("run_error", subject="h2", approved=False, objections=["driver bug"],
+               reviewer="hermes", iteration=0, strategy="s2")
+    retract_run_error(log, subject="h2", iteration=0, strategy="s2", reason="not the strategy")
+
+    ctx = _build(lab)
+
+    assert [e["error"] for e in ctx["run_errors"]] == ["KeyError: 'close'"]

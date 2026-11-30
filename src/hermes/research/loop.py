@@ -102,6 +102,15 @@ def loop_variants(store: Any, idea_id: str) -> list[str]:
     return [e["variant_name"] for e in approved_proposals(ReviewLog(store.root, idea_id))]
 
 
+def retract_run_error(log: ReviewLog, *, subject: str, iteration: int, strategy: str,
+                      reason: str) -> dict:
+    """Withdraw a crash that was not the strategy's: the driver recorded it, so the driver (or
+    the owner) clears it. An approving entry for the same subject supersedes the objecting one
+    (the log is append-only and keeps both); a later real crash objects again."""
+    return log.append(RUN_ERROR, subject=subject, approved=True, objections=[],
+                      reviewer="hermes", iteration=iteration, strategy=strategy, retracted=reason)
+
+
 def capacity_left(spec: Any, used: dict[str, int]) -> int:
     return sum(max(0, MAX_AXIS_USES - used.get(str(a.get("axis", "")), 0)) for a in spec.axes)
 
@@ -125,7 +134,7 @@ def loop_state(idea: Any, spec: Any, store: Any, *,
     if h is None:
         return state("write_variant")
     err = log.current(RUN_ERROR, n)
-    if err is not None and err["subject"] == h:
+    if err is not None and err["subject"] == h and err["verdict"] == "objected":
         return state("fix_variant")
     for kind, step in ((LOOKAHEAD, "check_lookahead"), (CODE, "review_code")):
         verdict = log.state(kind, n, h)

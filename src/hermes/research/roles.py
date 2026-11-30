@@ -187,10 +187,13 @@ class ClaudeCodeRunner:
         Per role and per session, so the repo's own ``.claude/settings.json`` is untouched."""
         if role not in INBOX_ROLES:
             return None
-        tail = ["--ideas-dir", str(self.ideas_dir), "--ideas-file", str(self.ideas_file),
-                "--dir", str(self.strategies_dir)]
+        def at_repo(p: Path) -> str:        # absolute: the agent's shell may ``cd`` away from the repo
+            return str(Path(self.repo) / p)
+
+        tail = ["--ideas-dir", at_repo(self.ideas_dir), "--ideas-file", at_repo(self.ideas_file),
+                "--dir", at_repo(self.strategies_dir)]
         if self.runs_dir:
-            tail += ["--runs-dir", str(self.runs_dir)]
+            tail += ["--runs-dir", at_repo(self.runs_dir)]
 
         def entry(phase: str) -> list[dict]:
             argv = [str(Path(self.repo) / ".venv" / "bin" / "hermes"), "pipeline", "hook", phase,

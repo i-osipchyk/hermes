@@ -111,7 +111,10 @@ def build_context(idea_id: str, *, book: Any, store: Any, ledger: Any, registry:
     if diff_section is not None:
         ctx["variant_diff"] = diff_section
     from .reviews import ReviewLog
-    crashes = ReviewLog(store.root, idea.id).entries("run_error")[-HISTORY_TAIL:]
+    latest: dict[tuple, dict] = {}          # a retraction (an approving entry) clears its crash
+    for e in ReviewLog(store.root, idea.id).entries("run_error"):
+        latest[(e.get("strategy"), e["subject"], e["iteration"])] = e
+    crashes = [e for e in latest.values() if e["verdict"] == "objected"][-HISTORY_TAIL:]
     if crashes:         # what the Quant fixes when a variant would not run, or never traded
         ctx["run_errors"] = [{"strategy": e.get("strategy"), "iteration": e["iteration"],
                               "error": e["objections"][0], "at": e["at"]} for e in crashes]

@@ -268,3 +268,22 @@ def test_a_spec_review_is_recorded_against_the_specs_rule_hash(lab, capsys, monk
     assert code == 0 and not path.exists()
     assert review["objections"] == ["exit is not in the idea"] and len(review["subject"]) == 16
     assert review["verdict"] == "objected" and review["iteration"] is None
+
+
+def test_the_hook_is_given_absolute_paths_so_an_agents_cd_cannot_move_them(tmp_path):
+    """The agent's shell keeps its directory between calls. Relative ``--ideas-dir``/``--dir``
+    arguments were resolved from wherever it had ``cd``'d to (the idea folder), so a correct
+    write was refused as a doubled path. Four live steps hit it."""
+    import shlex
+    from pathlib import Path
+
+    from hermes.research.roles import ClaudeCodeRunner
+
+    runner = ClaudeCodeRunner(repo=tmp_path)           # the default relative directories
+    cmd = runner.hook_settings("quant")["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+    argv = shlex.split(cmd)
+
+    for flag in ("--ideas-dir", "--ideas-file", "--dir"):
+        assert Path(argv[argv.index(flag) + 1]).is_absolute(), flag
+    assert argv[argv.index("--ideas-dir") + 1] == str(tmp_path / "research" / "ideas")
+    assert argv[argv.index("--dir") + 1] == str(tmp_path / "strategies")

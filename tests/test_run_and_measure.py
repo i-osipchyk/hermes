@@ -106,8 +106,14 @@ def test_a_crash_is_a_run_error_that_sends_the_variant_to_fix(lab):
     assert state(p, idea).phase == "fix_variant"
 
 
+def _driver_error():
+    from hermes.research.driver import DriverError
+
+    return DriverError("hermes run printed no JSON document")
+
+
 @pytest.mark.parametrize("failure", [ConnectionError("no route"), TimeoutError("read timed out"),
-                                     OSError(28, "No space left on device")])
+                                     OSError(28, "No space left on device"), _driver_error()])
 def test_a_failure_of_the_machine_is_a_stall_not_a_strategy_crash(lab, failure):
     p, runner, idea = lab
     approve_file(p, idea)
@@ -218,3 +224,50 @@ def test_the_real_runner_lets_a_refusal_and_its_reason_through(lab):
     with pytest.raises(SystemExit) as e:
         p.driver._cli_run(idea, "s1", "v0", "n", None)         # s1.py is not a strategy
     assert isinstance(e.value.code, str) and "s1" in e.value.code
+
+
+# --- the run's JSON document, read from whatever stdout holds -------------------------------
+# The first real (unscripted) run failed with a JSONDecodeError at char 0: the CLI prints its
+# --json document indented over many lines and the driver parsed only the last one, "}".
+
+
+def test_the_runs_json_is_read_whether_it_is_indented_or_one_line():
+    from hermes.research.driver import _json_document
+
+    doc = {"run_key": "abc", "metrics": {"num_trades": 7}}
+    import json
+
+    assert _json_document(json.dumps(doc, indent=2) + "\n") == doc
+    assert _json_document(json.dumps(doc) + "\n") == doc
+
+
+def test_noise_printed_before_the_document_is_ignored():
+    from hermes.research.driver import _json_document
+
+    text = 'a strategy printed this\n{"not": "it", \nlooks like json but is not\n{\n  "run_key": "k"\n}\n'
+    assert _json_document(text) == {"run_key": "k"}
+
+
+def test_no_document_at_all_is_an_error_that_says_what_was_printed():
+    import pytest
+
+    from hermes.research.driver import DriverError, _json_document
+
+    with pytest.raises(DriverError, match="no JSON document"):
+        _json_document("nothing parseable here\n")
+
+
+def test_an_unchanged_file_with_a_retracted_crash_does_not_blame_the_retraction(lab):
+    from hermes.research.loop import retract_run_error
+
+    p, runner, idea = lab
+    approve_file(p, idea)
+    runner.fail = KeyError("close")
+    p.driver._perform(idea, STEP)
+    h = strategy_hash(p.cfg.strategies_dir / "s1.py")
+    log = ReviewLog(p.store.root, idea)
+    retract_run_error(log, subject=h, iteration=0, strategy="s1", reason="driver bug")
+
+    why = p.driver._why_unfixed(idea, state(p, idea), h)       # used to raise IndexError
+
+    assert "crashed" not in why

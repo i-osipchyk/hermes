@@ -116,11 +116,33 @@ def role_env(role: str, idea: str | None = None) -> Iterator[None]:
                 os.environ[k] = v
 
 
+class DriverError(RuntimeError):
+    """The driver could not read what Hermes itself produced: not the strategy's fault."""
+
+
+def _json_document(text: str) -> dict:
+    """The JSON document ``hermes ... --json`` printed: indented over many lines or on one,
+    possibly after other output. The last line alone is wrong for an indented document ("}"):
+    the first real run failed on exactly that."""
+    lines = text.strip().splitlines()
+    for i in range(len(lines) - 1, -1, -1):
+        if lines[i].startswith("{"):
+            try:
+                doc = json.loads("\n".join(lines[i:]))
+            except ValueError:
+                continue
+            if isinstance(doc, dict):
+                return doc
+    raise DriverError(f"no JSON document in the output (last line: "
+                      f"{(lines[-1] if lines else '')[:80]!r})")
+
+
 def _machine_failure(e: BaseException) -> bool:
-    """The network or the disk failed, not the strategy: a Quant cannot fix it, so it is no
-    ``run_error`` (a missing file the strategy itself opens still is one)."""
+    """The network or the disk failed, or the driver misread Hermes' own output, not the
+    strategy: a Quant cannot fix it, so it is no ``run_error`` (a missing file the strategy
+    itself opens still is one)."""
     import errno
-    return isinstance(e, ConnectionError | TimeoutError) or (
+    return isinstance(e, ConnectionError | TimeoutError | DriverError) or (
         isinstance(e, OSError) and e.errno in (errno.ENOSPC, errno.EDQUOT, errno.EIO, errno.EROFS))
 
 
@@ -341,12 +363,20 @@ class Driver:
                     "read lessons_review.json and decide"], n, t0)
         if act.step == "fix_variant":
             st = self.loop_state(idea_id)
-            worst = rounds(self.store, idea_id, st.variant)
+            worst = rounds(self.store, idea_id, st.variant, since=self._owner_resumed_at(idea_id))
             if worst >= MAX_CODE_ROUNDS:
                 return self._stall(idea_id, act, [
                     f"{st.variant_id} did not converge: {worst} rounds of objections, leaks and "
                     f"crashes in {st.variant}; read reviews.jsonl and decide"], worst, t0)
         return self._role_step(idea_id, act, t0)
+
+    def _owner_resumed_at(self, idea_id: str) -> str | None:
+        """When the owner last approved one of this idea's ``other`` approvals (a stall or a
+        park): the code-review loop counts its rounds from there, so an approved stall is not
+        stalled again by the objections the owner has already read."""
+        times = [a.answered_at for a in self.approvals.all(idea=idea_id)
+                 if a.kind == "other" and a.status == "approved" and a.answered_at]
+        return max(times) if times else None
 
     def _fetch_data(self, idea_id: str) -> dict | None:
         """Fetch what the spec names, from the sources it names, and write ``data_report.json``.
@@ -501,7 +531,7 @@ class Driver:
     def _why_unfixed(self, idea_id: str, st: LoopState, file_hash: str) -> str:
         log = open_log(self.store.root, idea_id)
         err = log.current("run_error", st.iteration)
-        if err is not None and err["subject"] == file_hash:
+        if err is not None and err["subject"] == file_hash and err["verdict"] == "objected":
             return (f"{st.variant} is unchanged since it crashed: {err['objections'][0][:300]}")
         if log.state("lookahead", st.iteration, file_hash) == "objected":
             return (f"{st.variant} is unchanged since its look-ahead check failed; read "
@@ -1040,7 +1070,7 @@ class Driver:
             code = int(args.func(args))      # not ``main``: it would swallow the refusal's reason
         if code not in (EXIT_OK, EXIT_EMPTY):
             raise SystemExit(f"hermes run {name} failed (exit {code})")
-        payload = json.loads(out.getvalue().strip().splitlines()[-1])
+        payload = _json_document(out.getvalue())
         return {"run_key": payload["run_key"],
                 "num_trades": (payload.get("metrics") or {}).get("num_trades", 0)}
 

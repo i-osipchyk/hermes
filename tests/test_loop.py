@@ -215,6 +215,36 @@ def test_a_crash_sends_the_variant_to_fix_until_the_file_changes(store, world):
     assert state(store, world).phase == "check_lookahead"
 
 
+def test_a_retracted_crash_no_longer_sends_the_variant_to_fix(store, world):
+    from hermes.research.loop import retract_run_error
+
+    world.files["strat"] = "h1"
+    clean_and_approved(store, "h1", 0)
+    log(store).append("run_error", subject="h1", approved=False, objections=["driver bug"],
+                      reviewer="hermes", iteration=0, strategy="strat")
+    assert state(store, world).phase == "fix_variant"
+
+    entry = retract_run_error(log(store), subject="h1", iteration=0, strategy="strat",
+                              reason="the driver misread the run's output; not the strategy")
+
+    assert state(store, world).phase == "run_and_measure"
+    assert entry["retracted"].startswith("the driver misread") and entry["verdict"] == "approved"
+    assert len(log(store).entries("run_error")) == 2          # the record keeps both
+
+
+def test_a_crash_after_a_retraction_sends_the_variant_to_fix_again(store, world):
+    from hermes.research.loop import retract_run_error
+
+    world.files["strat"] = "h1"
+    clean_and_approved(store, "h1", 0)
+    log(store).append("run_error", subject="h1", approved=False, objections=["first"],
+                      reviewer="hermes", iteration=0, strategy="strat")
+    retract_run_error(log(store), subject="h1", iteration=0, strategy="strat", reason="r")
+    log(store).append("run_error", subject="h1", approved=False, objections=["a real one"],
+                      reviewer="hermes", iteration=0, strategy="strat")
+    assert state(store, world).phase == "fix_variant"
+
+
 def test_a_checked_and_approved_variant_is_run_and_measured(store, world):
     world.files["strat"] = "h1"
     clean_and_approved(store, "h1", 0)

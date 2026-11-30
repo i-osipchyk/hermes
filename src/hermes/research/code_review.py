@@ -154,14 +154,16 @@ def record_review(store: Any, idea_id: str, name: str, strategies_dir: Path | st
             "iteration": e["iteration"]}
 
 
-def rounds(store: Any, idea_id: str, name: str) -> int:
+def rounds(store: Any, idea_id: str, name: str, *, since: str | None = None) -> int:
     """How many times this strategy has been sent back: Validator objections, failed look-ahead
-    checks and crashes of its run."""
+    checks and crashes of its run. ``since`` (an ISO time) counts only those after it: the owner
+    approving a stall gives the loop a fresh cap (ADR-0018: the owner decides, the driver never
+    does)."""
     from .reviews import open_log
 
     log = open_log(store.root, idea_id)
     return sum(1 for k in ("code", "lookahead", "run_error") for e in log.entries(k, strategy=name)
-               if e["verdict"] == "objected")
+               if e["verdict"] == "objected" and (since is None or (e.get("at") or "") > since))
 
 
 def open_objections(store: Any, idea_id: str, name: str, strategies_dir: Path | str) -> list[str]:

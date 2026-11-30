@@ -177,12 +177,12 @@ def test_an_idea_with_no_code_review_is_unchanged(lab, cli):
 
 def _loop_project(tmp_path, objections_before_approval):
     proj = Project(tmp_path)
-    state = {"reviews": 0, "fixes": 0}
+    state = {"reviews": 0, "fixes": 0, "until": objections_before_approval}
 
     def review(idea, prompt):
         state["reviews"] += 1
         strategy = proj.book.get(idea).strategy
-        if state["reviews"] <= objections_before_approval:
+        if state["reviews"] <= state["until"]:
             record_review(proj.store, idea, strategy, proj.tmp / "strategies", approved=False,
                           objections=[f"round {state['reviews']}: the exit peeks at the next bar"],
                           reviewer="v")
@@ -236,6 +236,39 @@ def test_a_loop_that_never_converges_parks_for_the_owner(tmp_path):
     assert summary.stopped == "stalled" and "did not converge" in summary.detail
     assert state["reviews"] == MAX_CODE_ROUNDS and proj.book.get(idea).status != "testing"
     assert proj.approvals.all(pending_only=True)
+
+
+def test_rounds_count_only_the_objections_after_the_owner_resumed(lab):
+    book, store, iid, sdir = lab
+    for i in range(3):
+        _review(lab, approved=False, objections=[f"o{i}"])
+        (sdir / "fam" / "s1.py").write_text(f"# v{i + 2}\n")
+    assert rounds(store, iid, "s1") == 3
+    assert rounds(store, iid, "s1", since="9999-01-01T00:00:00+00:00") == 0
+    assert rounds(store, iid, "s1", since="2000-01-01T00:00:00+00:00") == 3
+
+
+def test_the_owner_approving_a_stall_gives_the_loop_a_fresh_cap(tmp_path):
+    proj, state = _loop_project(tmp_path, objections_before_approval=99)
+    idea = proj.idea()
+    first = proj.driver.run(idea, max_steps=60)
+    assert first.stopped == "stalled" and state["reviews"] == MAX_CODE_ROUNDS
+
+    state["until"] = state["reviews"]            # whatever the owner changed, the next read passes
+    proj.approvals.answer(first.approval, "approved", "the engine now supports this")
+    second = proj.driver.run(idea, until="run_and_measure", max_steps=60)
+
+    assert second.stopped == "until" and proj.book.get(idea).status == "testing"
+
+
+def test_a_stall_the_owner_has_not_answered_still_stops_the_loop(tmp_path):
+    proj, state = _loop_project(tmp_path, objections_before_approval=99)
+    idea = proj.idea()
+    proj.driver.run(idea, max_steps=60)
+
+    again = proj.driver.run(idea, max_steps=60)
+
+    assert again.stopped != "until" and proj.book.get(idea).status != "testing"
 
 
 def test_an_edit_during_testing_is_read_again_before_the_next_run(tmp_path):
