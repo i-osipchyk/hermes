@@ -48,6 +48,8 @@ class DeflationInputs:
     effective: Any
     trial_sharpes: list[float]
     read_not_declared: tuple[str, ...] = ()    # ideas read (reads log) but not in informed_by
+    variant_count: int = 0                     # every trial, not one per cluster (ADR-0024)
+    variant_sharpes: list[float] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -444,7 +446,12 @@ def axis_deflation(result: Any, inputs: DeflationInputs | None, *, seed: int = 4
         "sr0": _expected_max_sharpe(eff.n_eff, spread) if spread is not None else None,
         "basis": "trades", "n_trades": n_trades,
         "read_not_declared": list(inputs.read_not_declared),
+        "n_variants": inputs.variant_count or None, "dsr_all_variants": None,
     }
+    if inputs.variant_count > eff.n_eff:
+        every = validate(result, n_bootstrap=10, n_mc=10, seed=seed, n_trials=inputs.variant_count,
+                         trial_sharpes=inputs.variant_sharpes or inputs.trial_sharpes)
+        data["dsr_all_variants"] = every.deflated_sharpe
     if eff.n_eff <= 1:
         return AxisResult("deflation", True,
                           "one effective trial — nothing to deflate, DSR equals PSR", data)
@@ -455,6 +462,9 @@ def axis_deflation(result: Any, inputs: DeflationInputs | None, *, seed: int = 4
             f"after {eff.n_eff} effective trials ({' + '.join(parts)})"
             if sv.deflated_sharpe is not None and sv.probabilistic_sharpe is not None
             else f"{eff.n_eff} effective trials, but the Sharpe is undefined on this run")
+    if data["dsr_all_variants"] is not None and sv.deflated_sharpe is not None:
+        note += (f"; counting every variant ({inputs.variant_count}, not one per cluster) it is "
+                 f"{data['dsr_all_variants']:.0%}")
     if spread is None:
         note += "; fewer than two measurable trial Sharpes, spread taken from this run's own error"
     if inputs.read_not_declared:

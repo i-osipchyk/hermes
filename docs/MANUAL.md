@@ -201,8 +201,8 @@ most per variant), `reject` or `ready_for_unlock` ends the loop. A crash
 of a variant is a `run_error` in `reviews.jsonl`, not a stall. The recommendation (computed, in
 `validation.json`) can only be tightened by the Validator's ruling. After a ruling that ends the
 loop the verdict is read-only on disk. `hermes pipeline validate <id>` refills the numbers after an
-extra `hermes analyze --axes …` while the ruling is open. `unlock_holdout` is the driver's, once
-the verdict is `ready_for_unlock`; the driver then parks a `forward_test` approval with a digest (evidence, DSR, holdout PSR against its bar, correlation with the ideas already validated) and a rule-based recommendation; `ready_to_forward_test` stays yours. For an advisor run, `hermes
+extra `hermes analyze --axes …` while the ruling is open. `unlock_holdout` is the driver's, but only after your approval: on
+`ready_for_unlock` it first runs the spec's other instruments (`instruments.json`), then parks a `holdout_unlock` approval with a digest (the candidate run, the in-sample gate, what was not measured, one line per instrument, the spec's falsifier) that you answer with `hermes pipeline answer <id> approve|deny` (ADR-0024); after the unlock the driver parks a `forward_test` approval with a digest (evidence, DSR, holdout PSR against its bar, correlation with the ideas already validated) and a rule-based recommendation; `ready_to_forward_test` stays yours. For an advisor run, `hermes
 pipeline estimate-advisor <idea> <variant> --model M --park` parks an approval carrying the cost
 range, and the run takes `--advisor-approval <id>`. A missing capability becomes a Developer branch
 in a worktree; approving the parked `dev_merge`/`engine_semantics` merges it **locally** after both

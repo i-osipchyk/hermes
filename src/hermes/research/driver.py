@@ -59,7 +59,7 @@ from .lookahead_check import (
     scan_strategy,
 )
 from .loop import LoopState, approved_proposals, loop_state, loop_variants
-from .pipeline import Action, next_action
+from .pipeline import Action, _unlock_approved, next_action
 from .progress import Progress
 from .reads import ReadsLog
 from .reviews import open_log
@@ -79,9 +79,9 @@ DEFAULT_MAX_ATTEMPTS = 3          # 1 try + 2 retries
 # Steps the driver performs itself: a library call, no agent.
 TRANSITION_STEPS = {"mark_quantified": "quantified", "mark_coded": "coded",
                     "mark_testing": "testing", "resume_from_infra": "quantified"}
-_DRIVER_STEPS = (*TRANSITION_STEPS, "reject_idea", "unlock_holdout",
-                 "request_forward_test", "spawn_children", "fetch_data", "check_lookahead",
-                 "run_and_measure")
+_DRIVER_STEPS = (*TRANSITION_STEPS, "reject_idea", "unlock_holdout", "run_instruments",
+                 "request_holdout_unlock", "request_forward_test", "spawn_children", "fetch_data",
+                 "check_lookahead", "run_and_measure")
 
 
 def _rel(path: Path, base: Path) -> str:
@@ -220,7 +220,8 @@ class Driver:
                  progress: Progress | None = None,
                  fetcher: Callable[[str, str, str], dict] | None = None,
                  lookahead_checker: Callable[[str, str], LookaheadResult] | None = None,
-                 variant_runner: Callable[[str, str, str, str, str | None], dict] | None = None):
+                 variant_runner: Callable[[str, str, str, str, str | None], dict] | None = None,
+                 instrument_runner: Callable[[str, str, str, str], dict] | None = None):
         self.cfg, self.runner = cfg, runner
         self.book = IdeaBook(cfg.ideas_file, holdout_dir=cfg.ideas_dir)
         self.store = ArtifactStore(cfg.ideas_dir)
@@ -234,6 +235,7 @@ class Driver:
         self.fetcher = fetcher or real_warm(cfg.cache_root)
         self.lookahead_checker = lookahead_checker or self._check_lookahead
         self.variant_runner = variant_runner or self._cli_run
+        self.instrument_runner = instrument_runner or self._cli_instrument_run
         self.progress = progress or Progress(cfg.ideas_dir)    # log only unless given a console
         self.devflow = devflow or DevFlow(cfg.repo, cfg.ideas_dir)
 
@@ -550,6 +552,56 @@ class Driver:
             out += [f"{name}: {p}" for p in self.strategy_checker(name, spec)]
         return out
 
+    def _run_instruments(self, idea_id: str) -> dict | None:
+        """The frozen candidate on each of the spec's other instruments, as diagnostics (ADR-0024).
+        A run that cannot be made is a row with its reason, not a stall: the owner reads it. The
+        network or the disk failing is a stall, as for any run."""
+        from .instruments import build_report, other_instruments, write_report
+
+        v = self.store.read(idea_id, "validation")
+        spec = self.store.read(idea_id, "spec")
+        cand = self.ledger.load(v.candidate_run)
+        if cand is None:
+            raise RuntimeError(f"the candidate run {v.candidate_run} is not in the ledger")
+        name, done, errors = cand.meta.strategy, [], {}
+        for ticker in other_instruments(spec, cand.meta.ticker):
+            note = (f"instrument check before the holdout unlock: the frozen candidate "
+                    f"{v.candidate_run[:8]} ({name}) on {ticker}, a spec instrument; "
+                    "a diagnostic, nothing is chosen between instruments")
+            self._say(idea_id, f"▶ {name} on {ticker}", 1)
+            try:
+                payload = self.instrument_runner(idea_id, name, ticker, note)
+            except SystemExit as e:
+                errors[ticker] = str(e.code)[:300]
+                continue
+            except Exception as e:  # noqa: BLE001 — a strategy or data problem on this instrument
+                if _machine_failure(e):
+                    raise
+                errors[ticker] = f"{type(e).__name__}: {e}"[:300]
+                continue
+            rec = self.ledger.load(payload["run_key"])
+            if rec is None or not payload.get("num_trades"):
+                errors[ticker] = "the run made no trades"
+                continue
+            done.append((ticker, rec))
+        write_report(self.cfg.ideas_dir, idea_id,
+                     build_report(v.candidate_run, name, cand, done, errors))
+        return None
+
+    def _request_holdout_unlock(self, idea_id: str) -> dict:
+        """Park the owner's decision to spend the one holdout look, with the computed digest."""
+        from .unlock_digest import build_unlock_digest, unlock_question
+
+        registry = TrialRegistry(self.ledger, self.book, ReadsLog(self.cfg.ideas_dir))
+        digest = build_unlock_digest(idea_id, book=self.book, store=self.store,
+                                     ledger=self.ledger, registry=registry,
+                                     ideas_dir=self.cfg.ideas_dir)
+        a = self.approvals.park(idea_id, "holdout_unlock", unlock_question(digest),
+                                digest["recommendation"], evidence=digest["evidence"],
+                                digest=digest)
+        return {"step": "request_holdout_unlock", "role": "driver", "outcome": "parked",
+                "approval": a.id, "detail": f"holdout_unlock approval {a.id}: {a.question}"}
+
     def _request_forward_test(self, idea_id: str) -> dict:
         """Park the owner's decision on a validated idea with a computed digest: the numbers, the
         Researcher's reading, and whether it is a new bet or one already in the book."""
@@ -587,8 +639,15 @@ class Driver:
             v = self.store.read(idea_id, "validation")
             self.book.update(idea_id, status="rejected", verdict=v.rationale, failure=v.failure,
                              reason="validator verdict: reject")
+        elif act.step == "run_instruments":
+            return self._run_instruments(idea_id)
+        elif act.step == "request_holdout_unlock":
+            return self._request_holdout_unlock(idea_id)
         elif act.step == "unlock_holdout":
             v = self.store.read(idea_id, "validation")
+            if not _unlock_approved(self.approvals, idea_id, v.candidate_run):
+                raise RuntimeError("the owner has not approved spending the holdout look on "
+                                   f"{v.candidate_run}; it is never spent on a role's word")
             self.unlocker(idea_id, v.candidate_run)
             if self.book.get(idea_id).status not in ("validated", "rejected"):
                 raise RuntimeError("the holdout unlock left the idea undecided")
@@ -1070,6 +1129,29 @@ class Driver:
             code = int(args.func(args))      # not ``main``: it would swallow the refusal's reason
         if code not in (EXIT_OK, EXIT_EMPTY):
             raise SystemExit(f"hermes run {name} failed (exit {code})")
+        payload = _json_document(out.getvalue())
+        return {"run_key": payload["run_key"],
+                "num_trades": (payload.get("metrics") or {}).get("num_trades", 0)}
+
+    def _cli_instrument_run(self, idea_id: str, name: str, ticker: str, note: str) -> dict:
+        """``hermes run <name> --symbol <ticker> --idea <id> --diagnostic --note …``: the frozen
+        strategy file on another instrument, not counted as a trial."""
+        import contextlib
+        import io
+
+        from ..cli import EXIT_EMPTY, EXIT_OK, _load_env, build_parser
+        argv = ["run", name, "--symbol", ticker, "--idea", idea_id, "--diagnostic", "--note", note,
+                "--json", "--ideas-file", str(self.cfg.ideas_file), "--dir",
+                str(self.cfg.strategies_dir), "--approvals-file", str(self.cfg.approvals_file)]
+        if self.cfg.runs_dir:
+            argv += ["--runs-dir", str(self.cfg.runs_dir)]
+        _load_env()
+        args = build_parser().parse_args(argv)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = int(args.func(args))
+        if code not in (EXIT_OK, EXIT_EMPTY):
+            raise SystemExit(f"hermes run {name} --symbol {ticker} failed (exit {code})")
         payload = _json_document(out.getvalue())
         return {"run_key": payload["run_key"],
                 "num_trades": (payload.get("metrics") or {}).get("num_trades", 0)}

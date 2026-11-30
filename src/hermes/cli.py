@@ -795,7 +795,8 @@ def _deflation_inputs(args: argparse.Namespace, ledger: RunLedger, rec: RunRecor
         return DeflationInputs(
             registry.effective_trials(rec.meta.idea),
             registry.representative_sharpes(rec.meta.idea),
-            tuple(audit_informed_by(book, reads, rec.meta.idea)["read_not_declared"]))
+            tuple(audit_informed_by(book, reads, rec.meta.idea)["read_not_declared"]),
+            registry.variant_count(rec.meta.idea), registry.variant_sharpes(rec.meta.idea))
     except LookupError as e:
         raise SystemExit(f"hermes: run is attributed to idea {rec.meta.idea!r}: {e}") from e
 
@@ -1035,7 +1036,8 @@ def _measure_gate(args: argparse.Namespace, ledger, book, idea, bt):
     deflation = DeflationInputs(registry.effective_trials(idea.id),
                                 registry.representative_sharpes(idea.id),
                                 tuple(audit_informed_by(book, ReadsLog(), idea.id)
-                                      ["read_not_declared"]))
+                                      ["read_not_declared"]),
+                                registry.variant_count(idea.id), registry.variant_sharpes(idea.id))
     return result, evaluate_gate(bt, result, deflation, null_n=args.null_n, seed=args.seed)
 
 
@@ -1049,6 +1051,33 @@ def cmd_holdout_check(args: argparse.Namespace) -> int:
         lines.append(f"  {'✓' if c['ok'] else '✗'} {name:<5} {c['value']}  (need {c['need']})")
     _emit(payload, args.json, lines)
     return EXIT_OK if gate.passed else EXIT_EMPTY
+
+
+def _unlock_digest_lines(d: dict) -> list[str]:
+    """The ``holdout_unlock`` digest as the owner reads it (ADR-0024)."""
+    g, inst = d.get("gate", {}), d.get("instruments", {})
+    f = lambda x, n=2: "n/a" if x is None else f"{x:.{n}f}"  # noqa: E731
+    out = [f"      candidate: {d.get('strategy')} run {str(d.get('candidate_run'))[:8]} on "
+           f"{d.get('ticker')} ({(d.get('window') or {}).get('start', '')[:10]} → "
+           f"{(d.get('window') or {}).get('end', '')[:10]})",
+           f"      in-sample: evidence {g.get('evidence') or 'n/a'}, DSR {f(g.get('dsr'))} "
+           f"(every variant counted, {g.get('n_variants')}: {f(g.get('dsr_all_variants'))}), "
+           f"null p {f(g.get('null_p'), 3)}, N_eff {f(g.get('n_eff'), 1)}"]
+    c = g.get("costs") or {}
+    if c:
+        out.append(f"      costs: net {c.get('net_bp_per_trade')} bp/trade, "
+                   f"{c.get('double_cost_bp_per_trade')} bp at 2x")
+    out.append("      not measured: " + (", ".join(d.get("axes_not_measured") or []) or "none"))
+    for r in inst.get("rows", []):
+        if r.get("error"):
+            out.append(f"      {r['ticker']}: not run — {r['error']}")
+            continue
+        yrs = ", ".join(f"{y} {v['mean_r']:+.2f}R" for y, v in (r.get("mean_r_by_year") or {}).items())
+        out.append(f"      {r['ticker']} ({r['role']}): {r['trades']} trades, Sharpe {f(r.get('sharpe'))}, "
+                   f"net mean R {f(r.get('net_mean_r'), 3)}" + (f"; by year: {yrs}" if yrs else ""))
+    if d.get("falsifier"):
+        out.append("      spec falsifier (not evaluated by Hermes): " + d["falsifier"][:500])
+    return out
 
 
 def cmd_holdout_unlock(args: argparse.Namespace) -> int:
@@ -1404,7 +1433,9 @@ def cmd_pipeline(args: argparse.Namespace) -> int:
                           f"      ? {a.question}", f"      recommend: {a.recommendation}"]
                 if a.estimate:
                     lines.append(f"      estimate: {a.estimate}")
-                if a.digest:
+                if a.digest and a.kind == "holdout_unlock":
+                    lines += _unlock_digest_lines(a.digest)
+                elif a.digest:
                     h = a.digest.get("holdout", {})
                     pf = a.digest.get("portfolio", {})
                     lines.append(f"      holdout: PSR {h.get('psr')} (need {h.get('required_psr')}), "

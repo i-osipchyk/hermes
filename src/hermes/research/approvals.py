@@ -24,7 +24,8 @@ from .jsonsafe import decode_nonfinite, encode_nonfinite
 from .locking import atomic_write_text, file_lock
 
 DEFAULT_APPROVALS_PATH = Path("research/approvals.json")
-KINDS = ("advisor", "instrument_change", "engine_semantics", "dev_merge", "forward_test", "other")
+KINDS = ("advisor", "instrument_change", "engine_semantics", "dev_merge", "forward_test",
+         "holdout_unlock", "other")
 # Denying these sends the idea back to where it was: the pipeline keeps moving without the
 # advisor, and a validated idea stays validated.
 _RESUME_ON_DENY = ("advisor", "forward_test")

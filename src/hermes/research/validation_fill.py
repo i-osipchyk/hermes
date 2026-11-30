@@ -95,6 +95,8 @@ class _Summary:
     dsr: float | None
     null_p: float | None
     costs: dict
+    n_variants: int | None = None
+    dsr_all_variants: float | None = None
 
 
 def _summary(ledger: Any, key: str) -> _Summary:
@@ -116,7 +118,8 @@ def _summary(ledger: Any, key: str) -> _Summary:
 
     quality = data("validation").get("sample_quality", {})
     return _Summary(axes, pointers, not_measured, quality.get("tier", ""), quality,
-                    data("deflation").get("dsr"), data("null").get("p_value"), data("costs"))
+                    data("deflation").get("dsr"), data("null").get("p_value"), data("costs"),
+                    data("deflation").get("n_variants"), data("deflation").get("dsr_all_variants"))
 
 
 def fill_loop(idea_id: str, *, iteration: int, variant: str, run_key: str, book: Any,
@@ -139,7 +142,8 @@ def fill_loop(idea_id: str, *, iteration: int, variant: str, run_key: str, book:
                       if k != run_key and variant_of.get(k)} - {variant_of.get(run_key)})
     measurements = Measurements(
         iteration=iteration, variant=variant, run_key=run_key, n_eff=float(eff.n_eff),
-        dsr=mine.dsr, null_p=mine.null_p,
+        dsr=mine.dsr, n_variants=mine.n_variants, dsr_all_variants=mine.dsr_all_variants,
+        null_p=mine.null_p,
         evidence="sufficient" if mine.tier in PASSING_TIERS else "insufficient",
         evidence_reason=("" if mine.tier in PASSING_TIERS else mine.quality.get("tier_reason")
                          or "the validation axis was not measured"),

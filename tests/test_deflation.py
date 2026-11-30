@@ -179,6 +179,52 @@ def test_a_run_with_too_few_trades_is_not_deflated_on_bar_returns():
     assert axis.ran is False and "10 trades" in axis.error
 
 
+# --- every variant, not only the clusters (ADR-0024) ---------------------------
+
+
+def test_the_registry_counts_every_member_of_a_cluster_as_a_variant(tmp_path):
+    ledger, book = RunLedger(tmp_path / "runs"), IdeaBook(tmp_path / "ideas.json")
+    mine = book.add("mine")
+    # the same days and sides: one cluster, three variants someone tried
+    for i, k in enumerate("abc"):
+        _save_trades(ledger, k, _gauss(i + 1, 0.004), idea=mine.id, minute=i + 1)
+    reg = TrialRegistry(ledger, book)
+    assert reg.effective_trials(mine.id).n_eff == 1
+    assert reg.variant_count(mine.id) == 3
+    assert len(reg.representative_sharpes(mine.id)) == 1
+    assert len(reg.variant_sharpes(mine.id)) == 3
+
+
+def test_the_inherited_clusters_count_once_each_in_the_variant_count(tmp_path):
+    ledger, book = RunLedger(tmp_path / "runs"), IdeaBook(tmp_path / "ideas.json")
+    mine, used = book.add("mine"), book.add("used")
+    _save_trades(ledger, "a", _gauss(1, 0.004), idea=mine.id, minute=1)
+    for i, k in enumerate(("c", "d")):               # two members of one inherited cluster
+        _save_trades(ledger, k, _gauss(i + 5, 0.004), idea=used.id, minute=i + 2, first_day=120)
+    book.update(mine.id, informed_by=[used.id])
+    reg = TrialRegistry(ledger, book)
+    assert reg.variant_count(mine.id) == 2 and len(reg.variant_sharpes(mine.id)) == 2
+
+
+def test_the_axis_reports_a_stricter_dsr_when_variants_outnumber_clusters():
+    eff = EffectiveTrials(own=2, inherited={})
+    spread = [0.05, 0.12, 0.2, 0.0, 0.1, 0.15, 0.08]
+    axis = _axis(deflation=DeflationInputs(eff, [0.05, 0.12], variant_count=6, variant_sharpes=spread))
+    d = axis.data
+    assert d["n_variants"] == 6 and d["dsr_all_variants"] is not None
+    assert d["dsr_all_variants"] < d["dsr"]
+    assert "counting every variant (6" in axis.note
+
+
+def test_without_extra_variants_there_is_no_second_dsr():
+    eff = EffectiveTrials(own=3, inherited={})
+    axis = _axis(deflation=DeflationInputs(eff, [0.05, 0.12, 0.2], variant_count=3,
+                                           variant_sharpes=[0.05, 0.12, 0.2]))
+    assert axis.data["dsr_all_variants"] is None and "every variant" not in axis.note
+    legacy = _axis(deflation=DeflationInputs(eff, [0.05, 0.12, 0.2]))
+    assert legacy.data["dsr_all_variants"] is None
+
+
 # --- `hermes analyze --axes deflation` ----------------------------------------
 
 

@@ -92,8 +92,16 @@ def test_every_variant_is_a_trial_with_its_own_id_and_note(proj):
     assert kinds == {"v0": "trial", "v1": "trial"}
 
 
-def test_a_driver_run_stops_on_a_ready_for_unlock_and_unlocks_the_candidate(proj):
+def test_a_driver_run_stops_on_a_ready_for_unlock_and_asks_the_owner_first(proj):
     idea = proj.idea()
     proj.recommendation = "ready_for_unlock"
     summary = proj.driver.run(idea)
-    assert proj.unlocked == [f"{idea}-v0"] and summary.stopped == "parked"
+    assert proj.unlocked == [] and summary.stopped == "parked"          # ADR-0024: not on its own
+    assert proj.approvals.get(summary.approval).kind == "holdout_unlock"
+
+
+def test_an_approved_unlock_spends_the_look_on_the_candidate(proj):
+    idea = proj.idea()
+    proj.recommendation = "ready_for_unlock"
+    proj.run(idea)
+    assert proj.unlocked == [f"{idea}-v0"]

@@ -18,12 +18,12 @@ T0 = datetime(2023, 1, 2, tzinfo=UTC)
 
 
 def save_run(ledger: RunLedger, key: str, idea: str, variant: str | None, seed: int,
-             kind: str = "trial") -> None:
+             kind: str = "trial", ticker: str = "T") -> None:
     rng, eq, equity = random.Random(seed), 10_000.0, []
     for i in range(120):
         eq *= 1 + rng.gauss(0.0004, 0.01)
         equity.append(((T0 + timedelta(days=i, hours=20)).isoformat(), eq))
-    meta = RunMeta(strategy="s1", strategy_hash="h", source="memory", ticker="T", universe=None,
+    meta = RunMeta(strategy="s1", strategy_hash="h", source="memory", ticker=ticker, universe=None,
                    start=T0.isoformat(), end=(T0 + timedelta(days=120)).isoformat(), params={},
                    sizer="", unconstrained=False, created_at=(T0 + timedelta(minutes=seed)).isoformat(),
                    idea=idea, kind=kind, variant=variant)
@@ -54,6 +54,8 @@ class Project:
         self.lookahead_calls: list[tuple[str, str]] = []
         self.variant_runs: list[tuple] = []
         driver_kw.setdefault("variant_runner", self.run_variant)
+        driver_kw.setdefault("instrument_runner", self.run_instrument)
+        self.instrument_runs: list[tuple[str, str]] = []
         self.driver = Driver(self.cfg, self.runner, unlocker=self.unlock, filler=self.fill,
                              lookahead_checker=self.lookahead,
                              preflighter=self.preflight, analyzer=self.analyze,
@@ -143,6 +145,14 @@ class Project:
         save_run(self.ledger, key, idea, variant, 100 + 37 * len(self.variant_runs))
         return {"run_key": key, "num_trades": 10}
 
+    def run_instrument(self, idea, name, ticker, note):
+        """Stands for ``hermes run --symbol <ticker> --diagnostic``."""
+        self.instrument_runs.append((name, ticker))
+        key = f"{idea}-{ticker}"
+        save_run(self.ledger, key, idea, None, 7 + len(self.instrument_runs), kind="diagnostic",
+                 ticker=ticker)
+        return {"run_key": key, "num_trades": 10}
+
     # --- the driver's seams ----------------------------------------------------------
 
     def fetch(self, source, ticker, tf):
@@ -176,6 +186,18 @@ class Project:
         path.write_text(json.dumps({"state": "done", "passed": True}))
         with role_env("driver"):
             self.book.update(idea, status="validated", verdict="held out")
+
+    def run(self, idea, **kw):
+        """``driver.run``, answering a ``holdout_unlock`` approval as the owner would (ADR-0024):
+        for the tests of everything that happens past the unlock. A different approval, or any
+        other stop, is returned as it is."""
+        while True:
+            summary = self.driver.run(idea, **kw)
+            pending = [a for a in self.approvals.all(idea=idea, pending_only=True)
+                       if a.kind == "holdout_unlock"]
+            if summary.stopped != "parked" or not pending:
+                return summary
+            self.approvals.answer(pending[0].id, "approved", "test owner")
 
     def history(self, idea):
         return [(h["from"], h["to"], h["by"]) for h in self.book.get(idea).history]

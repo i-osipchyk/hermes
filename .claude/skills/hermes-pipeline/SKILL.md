@@ -67,7 +67,11 @@ how it correlates with the ideas already validated. Exit `2`: **stalled** — a 
 
 ## Answering approvals
 
-Read the question, the recommendation and the evidence; `answer` it. An `advisor` approval carries a
+Read the question, the recommendation and the evidence; `answer` it. A `holdout_unlock` approval is the
+last chance before the one holdout look is spent (ADR-0024): its digest names the candidate run, what the
+in-sample gate did and did not measure, one line per spec instrument, and the spec's falsifier, which
+Hermes does not evaluate. Read the falsifier against the instrument lines yourself; `deny` parks the idea,
+`deny --reject` rejects it. An `advisor` approval carries a
 computed cost range (low/high) and cannot be approved if the model is unpriced. A `dev_merge` or
 `engine_semantics` approval merges the Developer's branch **locally** when you approve (both gates
 are re-run first; a failure refuses the merge) — read the diff for `engine_semantics`. Denying an

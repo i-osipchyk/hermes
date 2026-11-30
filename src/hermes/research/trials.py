@@ -173,6 +173,31 @@ class TrialRegistry:
                 reps.append(fp)
         return clusters
 
+    def variant_sharpes(self, idea: str) -> list[float]:
+        """Per-trade Sharpes of **every** trial of the idea, not one per cluster, then the cluster
+        representatives of the ideas it was informed by. A cluster counts once for ``N_eff``
+        (ADR-0013), but each of its members was a variant someone tried and could have picked;
+        ADR-0024 reports the deflated Sharpe over all of them next to the clustered one."""
+        out: list[float] = []
+        for cluster in self.clusters(idea):
+            for key in cluster.keys:
+                record = self.ledger.load(key)
+                sharpe = _trade_sharpe(record.result) if record else None
+                if sharpe is not None:
+                    out.append(sharpe)
+        for name in self.informing(idea):
+            for cluster in self.clusters(name):
+                record = self.ledger.load(cluster.representative)
+                sharpe = _trade_sharpe(record.result) if record else None
+                if sharpe is not None:
+                    out.append(sharpe)
+        return out
+
+    def variant_count(self, idea: str) -> int:
+        """Trials of the idea (every member of every cluster) plus the clusters it inherits."""
+        own = sum(len(c.keys) for c in self.clusters(idea))
+        return own + sum(len(self.clusters(i)) for i in self.informing(idea)) + BATCH_FLOOR
+
     def representative_sharpes(self, idea: str) -> list[float]:
         """Per-trade Sharpes of the cluster representatives — the idea's own, then those of
         every idea in ``informed_by`` — whose dispersion sets the DSR threshold. A cluster

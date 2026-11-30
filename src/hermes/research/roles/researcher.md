@@ -35,6 +35,16 @@ other path, and `research/` is never edited by hand otherwise.
   always fixed: another instrument is another idea. An open `timeframe` axis lists `options`, and
   every option must also be in `timeframes`, so it is fetched with the rest. Choosing an axis is
   not choosing a parameter: a parameter nudge (10 to 12) is never an axis.
+  **What the engine can do.** Check every rule against it before you write it, not after the
+  Quant has hit the wall in code review. Hermes is bars only (open, high, low, close, volume): no
+  tape, no order flow, no level 2. A fill is at the next bar's open, or when a bar's high or low
+  touches a resting level, with the stop first when one bar touches both (ADR-0004). A rule anchored
+  to a bar's open (a stop at open +/- k) is placed in `on_bar_open` and tested against that same
+  bar (ADR-0022). A cost quoted as a fraction of price is `SpreadModel(bps=...)` (ADR-0023). A
+  session on another clock (a European index, an overnight window) needs its timezone and its
+  open and close minute written into `entry` and `exit`, because the engine has no exchange
+  calendar. Anything the idea needs beyond this goes in `infra_needs`, each entry naming what
+  would have to exist, so the spec says so up front.
   Every idea needs a source link and the step is not accepted without one: if the idea has none,
   find the paper, book or data page it comes from (web search) and record it with
   `hermes ideas set <idea> --link <url>`. Link what actually supports the claim; if you cannot find

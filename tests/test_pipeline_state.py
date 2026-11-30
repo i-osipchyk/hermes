@@ -208,7 +208,7 @@ def test_a_computed_reject_goes_straight_to_the_validator(book, store, tmp_path)
 
 @pytest.mark.parametrize("verdict,expected", [
     ("reject", ("driver", "reject_idea")),
-    ("ready_for_unlock", ("driver", "unlock_holdout")),
+    ("ready_for_unlock", ("driver", "request_holdout_unlock")),
 ])
 def test_the_validators_verdict_decides_what_follows(book, store, tmp_path, verdict, expected):
     from hermes.research.artifacts import Measurements

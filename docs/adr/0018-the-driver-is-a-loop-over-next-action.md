@@ -27,7 +27,8 @@ survive a crash or a token limit, and never decide for the owner.
   and `unlock_holdout` are library calls made as `HERMES_ROLE=driver` once their preconditions
   hold. `unlock_holdout` is automatic when the Validator's verdict is `ready_for_unlock` (one look
   per idea, recorded; parking it would stall every successful idea). The owner still decides
-  `ready_to_forward_test`.
+  `ready_to_forward_test`. **Superseded by ADR-0024 (2026-11-30):** the unlock now waits for the
+  owner's `holdout_unlock` approval, because the look cannot be taken back.
 - **The recommendation is computed and can only be tightened.** `validation_fill` applies the
   in-sample gate's thresholds to the stored analysis and writes a `recommendation`;
   `ArtifactStore` refuses a verdict more permissive than it and requires an `override_reason` for

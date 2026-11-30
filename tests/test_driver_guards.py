@@ -82,7 +82,7 @@ def test_two_rewrites_after_spec_objections_then_an_approval_is_parked_not_a_thi
     proj.runner.scripts[("researcher", "write_spec")] = lambda i, p: proj.store.write(
         i, "spec", good_spec(falsifier=f"take {len(proj.runner.calls)}"))
 
-    summary = proj.driver.run(idea)
+    summary = proj.run(idea)
 
     assert summary.stopped == "stalled"
     assert [c["step"] for c in proj.runner.calls].count("write_spec") == 3
@@ -102,7 +102,7 @@ def test_lessons_the_validator_objects_to_are_rewritten_once_then_an_approval_is
     proj.runner.scripts[("validator", "review_lessons")] = lambda i, p: record_lessons_review(
         proj.store, i, approved=False, objections=["the spread is half the loss"], reviewer="v")
 
-    summary = proj.driver.run(idea)
+    summary = proj.run(idea)
 
     assert summary.stopped == "stalled"
     calls = [c["step"] for c in proj.runner.calls]

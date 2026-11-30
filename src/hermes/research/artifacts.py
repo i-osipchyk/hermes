@@ -121,6 +121,8 @@ class Measurements:
     run_key: str = ""
     n_eff: float | None = None
     dsr: float | None = None
+    n_variants: int | None = None    # every trial of the idea, not one per cluster (ADR-0024)
+    dsr_all_variants: float | None = None    # the DSR if each of them counted as a trial
     null_p: float | None = None
     evidence: str = ""               # sufficient | insufficient
     evidence_reason: str = ""

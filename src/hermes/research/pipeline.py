@@ -17,6 +17,8 @@ from .code_review import find_strategy
 from .data_fetch import fetched, read_data_report, report_current
 from .dev_flow import read_extensions
 from .ideas import lacks_source_link
+from .instruments import REPORT as INSTRUMENTS_REPORT
+from .instruments import is_current, read_report
 from .ledger import strategy_hash
 from .lessons_review import lessons_state
 from .loop import loop_state
@@ -37,7 +39,30 @@ class Action:
                 "produces": list(self.produces)}
 
 
-def _loop_action(idea: Any, spec: Any, store: Any, strategies_dir: Path | str) -> Action | None:
+def _unlock_approved(approvals: Any, idea_id: str, candidate_run: str) -> bool:
+    """The owner has approved spending the holdout look on exactly this candidate run (ADR-0024)."""
+    return approvals is not None and any(
+        a.kind == "holdout_unlock" and a.status == "approved"
+        and (a.digest or {}).get("candidate_run") == candidate_run
+        for a in approvals.all(idea=idea_id))
+
+
+def _unlock_action(idea: Any, spec: Any, store: Any, approvals: Any) -> Action:
+    """``ready_for_unlock``: the spec's other instruments are run, then the owner is asked, and
+    only an approved ask spends the look. Nothing here unlocks on a role's word."""
+    candidate = store.read(idea.id, "validation").candidate_run
+    if len({i for i in spec.instruments if i.strip()}) > 1 and not is_current(
+            read_report(store.root, idea.id), candidate, []):
+        return Action("driver", "run_instruments", ("validation.json", "spec.json"),
+                      (INSTRUMENTS_REPORT,))
+    if _unlock_approved(approvals, idea.id, candidate):
+        return Action("driver", "unlock_holdout", ("validation.json",), ("holdout.json",))
+    return Action("driver", "request_holdout_unlock", ("validation.json",),
+                  ("a holdout_unlock approval",))
+
+
+def _loop_action(idea: Any, spec: Any, store: Any, strategies_dir: Path | str,
+                 approvals: Any = None) -> Action | None:
     """The variant loop (``loop.py``): write, check for look-ahead, read, run and measure, reflect,
     rule. The status only follows along: ``quantified`` and ``coded`` become ``testing`` once the
     first variant has been checked and read."""
@@ -73,7 +98,7 @@ def _loop_action(idea: Any, spec: Any, store: Any, strategies_dir: Path | str) -
     verdict = store.read(idea.id, "validation").verdict       # phase done
     if verdict == "reject":
         return Action("driver", "reject_idea", ("validation.json",), ())
-    return Action("driver", "unlock_holdout", ("validation.json",), ("holdout.json",))
+    return _unlock_action(idea, spec, store, approvals)
 
 
 def _forward_declined(approvals: Any, idea_id: str) -> bool:
@@ -110,7 +135,7 @@ def next_action(idea: Any, store: Any, *, strategies_dir: Path | str = "strategi
     if s in ("quantified", "coded", "testing"):
         if spec is None:
             return Action("researcher", "write_spec", (), ("spec.json",))
-        return _loop_action(idea, spec, store, strategies_dir)
+        return _loop_action(idea, spec, store, strategies_dir, approvals)
     if s == "needs_infra":
         exts = read_extensions(store.root, idea.id)
         if exts and exts[-1]["status"] == "merged":

@@ -22,7 +22,7 @@ def proj(tmp_path):
 def test_a_raw_idea_is_driven_to_validated_with_every_artifact_valid(proj):
     idea = proj.idea()
 
-    summary = proj.driver.run(idea)
+    summary = proj.run(idea)
 
     assert summary.stopped == "parked" and summary.approval
     assert proj.approvals.get(summary.approval).kind == "forward_test"
@@ -32,14 +32,17 @@ def test_a_raw_idea_is_driven_to_validated_with_every_artifact_valid(proj):
         assert proj.store.read(idea, name) is not None, name
     assert proj.unlocked == [f"{idea}-v0"]
     assert proj.history(idea) == [("raw", "quantified", "driver"), ("quantified", "coded", "driver"),
-                                  ("coded", "testing", "driver"), ("testing", "validated", "driver"),
+                                  ("coded", "testing", "driver"),
+                                  ("testing", "awaiting_approval", "driver"),    # the unlock ask
+                                  ("awaiting_approval", "testing", "owner"),     # answered
+                                  ("testing", "validated", "driver"),
                                   ("validated", "awaiting_approval", "driver")]
     assert summary.exit_code == 0
 
 
 def test_the_run_log_is_the_audit_trail(proj):
     idea = proj.idea()
-    proj.driver.run(idea)
+    proj.run(idea)
     rows = proj.run_log(idea)
     assert [r["step"] for r in rows if r["role"] != "driver"] == [
         "write_spec", "review_spec", "write_variant", "review_code",
@@ -53,7 +56,7 @@ def test_the_run_log_is_the_audit_trail(proj):
 def test_a_crash_resumes_without_repeating_what_finished(tmp_path):
     clean = Project(tmp_path / "clean")
     clean_idea = clean.idea()
-    clean.driver.run(clean_idea)
+    clean.run(clean_idea)
 
     proj = Project(tmp_path / "crash")
     idea = proj.idea()
@@ -65,13 +68,13 @@ def test_a_crash_resumes_without_repeating_what_finished(tmp_path):
 
     scripts[("quant", "write_variant")] = crash
     with pytest.raises(RuntimeError):
-        proj.driver.run(idea)
+        proj.run(idea)
     assert proj.store.read(idea, "spec") is not None and not (
         proj.cfg.strategies_dir / "s1.py").exists()
 
     scripts[("quant", "write_variant")] = boom
     proj.runner.calls.clear()
-    summary = proj.driver.run(idea)
+    summary = proj.run(idea)
 
     assert "write_spec" not in [c["step"] for c in proj.runner.calls]     # nothing repeated
     assert summary.stopped == "parked" and proj.book.get(idea).resume_status == "validated"
@@ -84,7 +87,7 @@ def test_a_clean_exit_that_wrote_an_invalid_spec_is_retried_then_parked(proj):
     proj.runner.scripts[("researcher", "write_spec")] = lambda i, p: proj.store.write(
         i, "spec", Spec(claim="only a claim"))
 
-    summary = proj.driver.run(idea)
+    summary = proj.run(idea)
 
     calls = [c for c in proj.runner.calls if c["step"] == "write_spec"]
     assert len(calls) == 3                                            # 1 try + 2 retries
@@ -119,7 +122,7 @@ def test_max_steps_stops_resumably(proj):
     idea = proj.idea()
     first = proj.driver.run(idea, max_steps=3)
     assert first.stopped == "max_steps" and first.exit_code == 0 and len(first.steps) == 3
-    second = proj.driver.run(idea)
+    second = proj.run(idea)
     assert second.stopped == "parked" and proj.book.get(idea).resume_status == "validated"
 
 
@@ -142,14 +145,14 @@ def test_the_token_limit_pauses_and_a_later_run_picks_up(proj):
     proj.runner.scripts[("quant", "write_variant")] = lambda i, p: RunResult(
         ok=False, paused=True, reset_at="3pm", error="usage limit reached")
 
-    summary = proj.driver.run(idea)
+    summary = proj.run(idea)
 
     assert summary.stopped == "paused" and summary.exit_code == EXIT_PAUSED
     assert "3pm" in summary.detail
     assert proj.run_log(idea)[-1]["outcome"] == "paused"
     assert proj.store.read(idea, "spec") is not None                  # finished work is intact
     proj.runner.scripts[("quant", "write_variant")] = good
-    assert proj.driver.run(idea).stopped == "parked"
+    assert proj.run(idea).stopped == "parked"
 
 
 def test_a_dry_run_runs_no_role_and_changes_nothing(proj):
@@ -173,14 +176,14 @@ def test_a_pending_approval_stops_the_driver_naming_it_and_answering_resumes(pro
     approval = proj.approvals.park(idea, "instrument_change", "trade EURUSD instead?",
                                    "yes, the spec says so")
 
-    summary = proj.driver.run(idea)
+    summary = proj.run(idea)
 
     assert summary.stopped == "parked" and summary.exit_code == 0
     assert summary.approval == approval.id and "EURUSD" in summary.detail
     assert proj.runner.calls[-1]["step"] != "write_variant"
 
     proj.approvals.answer(approval.id, "approved", "ok")
-    nxt = proj.driver.run(idea)
+    nxt = proj.run(idea)
     assert nxt.stopped == "parked" and proj.approvals.get(nxt.approval).kind == "forward_test"
     assert proj.book.get(idea).resume_status == "validated"
 
@@ -224,7 +227,7 @@ def test_a_role_that_does_not_record_a_link_is_retried_then_parked(proj):
     proj.runner.scripts[("researcher", "write_spec")] = lambda i, p: proj.store.write(
         i, "spec", good_spec())
 
-    summary = proj.driver.run(idea)
+    summary = proj.run(idea)
 
     assert summary.stopped == "stalled" and "link" in summary.detail
 
@@ -248,7 +251,7 @@ def test_missing_credentials_park_an_owner_approval_and_answering_rechecks(proj)
     idea = proj.idea()
     proj.data_verdict = "owner_action"
 
-    summary = proj.driver.run(idea)
+    summary = proj.run(idea)
 
     assert summary.stopped == "parked" and summary.approval
     approval = proj.approvals.get(summary.approval)
@@ -265,10 +268,10 @@ def test_missing_credentials_park_an_owner_approval_and_answering_rechecks(proj)
 def test_a_still_missing_credential_parks_again_instead_of_slipping_through(proj):
     idea = proj.idea()
     proj.data_verdict = "owner_action"
-    first = proj.driver.run(idea)
+    first = proj.run(idea)
     proj.approvals.answer(first.approval, "approved", "i think i set them")
 
-    second = proj.driver.run(idea)
+    second = proj.run(idea)
 
     assert second.stopped == "parked" and second.approval != first.approval
 
@@ -284,7 +287,7 @@ def test_run_and_measure_analyses_the_run_before_filling_the_numbers(proj):
     filler = proj.driver.filler
     proj.driver.filler = lambda i, d: (order.append("fill"), filler(i, d))[1]
 
-    proj.driver.run(idea)
+    proj.run(idea)
 
     assert order == ["analyze", "fill"]
     assert proj.analyzed and proj.analyzed[0][0] == idea
@@ -304,7 +307,7 @@ def test_nothing_is_analysed_when_the_stored_analysis_already_covers_the_axes(pr
         return out
 
     proj.driver.variant_runner = covered
-    proj.driver.run(idea)
+    proj.run(idea)
 
     assert proj.analyzed == []
 
@@ -316,7 +319,7 @@ def test_a_failing_analysis_stalls_the_step_rather_than_filling_on_nothing(proj)
         raise RuntimeError("analyze failed (exit 1)")
 
     proj.driver.analyzer = boom
-    summary = proj.driver.run(idea)
+    summary = proj.run(idea)
 
     assert summary.stopped == "stalled" and "analy" in summary.detail
 
@@ -331,7 +334,7 @@ def test_a_role_step_is_told_which_inbox_file_to_write(proj):
 
 def test_a_step_with_no_inbox_file_is_not_told_to_write_one(proj):
     idea = proj.idea()
-    proj.driver.run(idea)
+    proj.run(idea)
     quant = [c for c in proj.runner.calls if c["step"] == "write_variant"]
     assert quant and "inbox" not in quant[0]["prompt"]
 
@@ -360,7 +363,7 @@ def test_history_too_short_for_a_holdout_rejects_the_idea_before_a_quant_is_spen
     idea = proj.idea()
     proj.fetch_row = {**proj.fetch_row, "holdout_start": None}
 
-    summary = proj.driver.run(idea)
+    summary = proj.run(idea)
 
     got = proj.book.get(idea)
     assert got.status == "rejected" and got.failure["kind"] == "data_limit"

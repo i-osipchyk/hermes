@@ -36,14 +36,15 @@ class Env:
         save_run(self.ledger, key, self.idea, variant, seed)
 
     def analysis(self, key, *, tier="credible", dsr=0.95, null_p=0.01, tier_reason="",
-                 ran=("validation", "deflation", "null", "costs"), costs=None):
+                 ran=("validation", "deflation", "null", "costs"), costs=None, deflation=None):
         axes = []
         if "validation" in ran:
             axes.append({"axis": "validation", "ran": True, "note": "n",
                          "data": {"sample_quality": {"tier": tier, "tier_reason": tier_reason}},
                          "error": None})
         if "deflation" in ran:
-            axes.append({"axis": "deflation", "ran": True, "note": "n", "data": {"dsr": dsr},
+            axes.append({"axis": "deflation", "ran": True, "note": "n",
+                         "data": {"dsr": dsr, **(deflation or {})},
                          "error": None})
         if "null" in ran:
             axes.append({"axis": "null", "ran": True, "note": "n", "data": {"p_value": null_p},
@@ -215,6 +216,15 @@ def test_the_number_of_effective_trials_is_unchanged_by_who_the_candidate_is(env
     before = env.registry.effective_trials(env.idea).n_eff
     _set_sharpe(env, "k2", 1.4)
     assert env.registry.effective_trials(env.idea).n_eff == before
+
+
+def test_the_measurements_carry_the_dsr_over_every_variant(env):
+    env.run("k1", "v1", 1)
+    env.analysis("k1", dsr=0.95, deflation={"n_variants": 5, "dsr_all_variants": 0.71})
+    m = env.fill("k1")
+    assert (m.dsr, m.n_variants, m.dsr_all_variants) == (0.95, 5, 0.71)
+    env.analysis("k1")                              # an analysis from before ADR-0024
+    assert env.fill("k1").dsr_all_variants is None
 
 
 def test_unmeasured_required_lists_only_what_a_stored_analysis_lacks(env):

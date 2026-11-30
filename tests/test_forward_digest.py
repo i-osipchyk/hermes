@@ -109,7 +109,7 @@ def test_the_digest_is_strict_json(proj):
 
 def test_the_driver_parks_a_forward_test_approval_instead_of_telling_the_owner_to_look(proj):
     idea = proj.idea()
-    summary = proj.driver.run(idea)
+    summary = proj.run(idea)
 
     assert summary.stopped == "parked" and summary.approval
     a = proj.approvals.get(summary.approval)
@@ -121,7 +121,7 @@ def test_the_driver_parks_a_forward_test_approval_instead_of_telling_the_owner_t
 
 def test_approving_promotes_the_idea_and_the_pipeline_is_done_with_it(proj):
     idea = proj.idea()
-    approval = proj.driver.run(idea).approval
+    approval = proj.run(idea).approval
 
     proj.approvals.answer(approval, "approved", "worth a forward test")
 
@@ -131,13 +131,13 @@ def test_approving_promotes_the_idea_and_the_pipeline_is_done_with_it(proj):
 
 def test_a_denial_returns_it_to_validated_and_is_not_asked_again(proj):
     idea = proj.idea()
-    approval = proj.driver.run(idea).approval
+    approval = proj.run(idea).approval
 
     proj.approvals.answer(approval, "denied", "too correlated with the book")
 
     assert proj.book.get(idea).status == "validated"
     assert proj.driver.next(idea) is None
-    again = proj.driver.run(idea)
+    again = proj.run(idea)
     assert again.stopped == "done" and not proj.approvals.all(pending_only=True)
 
 
@@ -145,7 +145,7 @@ def test_a_pending_forward_test_shows_in_the_approvals_listing(proj, capsys):
     from hermes.cli import main
 
     idea = proj.idea()
-    proj.driver.run(idea)
+    proj.run(idea)
     code = main(["pipeline", "approvals", "--ideas-file", str(proj.cfg.ideas_file),
                  "--ideas-dir", str(proj.cfg.ideas_dir),
                  "--approvals-file", str(proj.cfg.approvals_file)])

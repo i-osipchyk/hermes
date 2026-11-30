@@ -70,7 +70,7 @@ def test_the_driver_retries_a_hollow_reflection_then_parks(proj):
     proj.runner.scripts[("researcher", "reflect")] = lambda i, p: proj.store.write(
         i, "lessons", Lessons(outcome="done"))
 
-    summary = proj.driver.run(idea)
+    summary = proj.run(idea)
 
     assert summary.stopped == "stalled" and "would_change_my_mind" in summary.detail
 
@@ -148,7 +148,7 @@ def test_a_decided_idea_spawns_once_and_then_the_pipeline_moves_on(proj):
     proj.runner.scripts[("researcher", "reflect")] = lambda i, p: proj.store.write(
         i, "lessons", _good(failure=None, next_hypotheses=H))
 
-    summary = proj.driver.run(idea)
+    summary = proj.run(idea)
 
     assert summary.stopped == "parked"                        # the forward-test approval
     kids = [i for i in proj.book.all() if i.parent == idea]
@@ -157,7 +157,7 @@ def test_a_decided_idea_spawns_once_and_then_the_pipeline_moves_on(proj):
     assert steps.index("spawn_children") < steps.index("request_forward_test")
     assert json.loads((proj.cfg.ideas_dir / idea / "children.json").read_text())["spawned"]
 
-    proj.driver.run(idea)                                      # resume: nothing is spawned twice
+    proj.run(idea)                                      # resume: nothing is spawned twice
     assert len([i for i in proj.book.all() if i.parent == idea]) == 2
 
 
