@@ -192,6 +192,8 @@ class PortfolioBacktest:
                                     ind.on_forming_bar(bfc)
 
             prev_closed = prev_closed_counts[idx]
+            if ls.trading:
+                ls.strategy.on_bar_open(ts, bar.open)   # ADR-0022, as in engine.py
             ls.venue.on_base_bar(bar)
             ls.view.push(bar)
 

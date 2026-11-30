@@ -88,7 +88,7 @@ class SimulatedVenue(ExecutionVenue):
             self._accrue_financing(self._last_day + timedelta(days=1), (day - self._last_day).days)
         self._last_day = day
         self._buy_off, self._sell_off = self.cost_model.spread.quote_offsets(
-            self.instrument, self._price_time(bar))
+            self.instrument, self._price_time(bar), bar.open)
         self._pen = self.cost_model.limit_penetration_ticks * self.instrument.tick_size
 
         # 2. Exits decided on the previous bar fill at this bar's open.

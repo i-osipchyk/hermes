@@ -10,6 +10,7 @@ expressed via a Sizer and resolved to native units before submission.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from datetime import datetime
 
 from ..core import Bar, Instrument, Timeframe
 from ..execution import Order, OrderStatus, OrderType, Side, Trade
@@ -165,6 +166,16 @@ class Strategy(ABC):
 
     def on_start(self) -> None:
         """Called once when warmup completes and trading begins."""
+
+    def on_bar_open(self, timestamp: datetime, open_price: float) -> None:
+        """Called as a Base bar opens, before the bar is processed (ADR-0022).
+
+        All it is given is the bar's timestamp and its open: the high, low and close do not
+        exist yet, and neither the view nor any indicator has seen the bar. ``self.price`` is
+        still the previous bar's close. An order placed here is tested against this same bar,
+        so a stop set at ``open + k`` can fill on it; a stop-loss touched on its entry bar
+        resolves stop-first. Use it for rules anchored to the open; everything else belongs in
+        :meth:`on_bar`. Does not fire on the bar that starts trading."""
 
     @abstractmethod
     def on_bar(self, bar: Bar) -> None:

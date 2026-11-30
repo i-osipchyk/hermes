@@ -29,7 +29,10 @@ Before asking anything, read — don't reproduce from memory:
 - `examples/sma_crossover_with_ai.py` — the canonical Strategy shape (`setup`,
   `on_bar`, `self.use(...)`, `self.indicator_value(...)`, `self.buy(...)`, the AI gate).
 - `docs/adr/0002` (forming bars) and `0004` (fills) for anything about timeframes or
-  order semantics.
+  order semantics. A rule anchored to a bar's open (a stop at open + k) is placed in
+  `on_bar_open(timestamp, open_price)`, which sees only the open and is tested against that same
+  bar (`0022`); do not skip the opening bar to work around `on_bar`. A cost quoted in basis
+  points is `SpreadModel(bps=...)` (`0023`), never a fixed point value times a reference price.
 
 Completion criterion: you can name the exact API the generated file will use, from the
 current code — not from this skill.

@@ -126,24 +126,35 @@ class SpreadSchedule:
 @dataclass(slots=True)
 class SpreadModel:
     """Applies bid/ask at fill for **taker** fills. ``points`` is the full spread in
-    price units. A maker fill rests at its own price and does not cross the spread.
-    An optional ``schedule`` scales ``points`` by the fill's timestamp."""
+    price units; ``bps`` adds the full spread as basis points of the price it is read at
+    (ADR-0023), so the cost keeps its size relative to price across years. A maker fill
+    rests at its own price and does not cross the spread. An optional ``schedule`` scales
+    the result by the fill's timestamp."""
 
     points: float = 0.0
     schedule: SpreadSchedule | None = None
+    bps: float = 0.0
 
-    def points_at(self, ts: datetime | None) -> float:
-        """The full spread in force at ``ts`` (schedule applied)."""
+    def points_at(self, ts: datetime | None = None, price: float | None = None) -> float:
+        """The full spread in force at ``ts`` and ``price`` (schedule applied). A ``bps``
+        spread needs the price: reading it without one is an error, not a free fill."""
+        base = self.points
+        if self.bps:
+            if price is None:
+                raise ValueError("a bps spread needs the price it is read at")
+            base += self.bps * 1e-4 * price
         if self.schedule is not None and ts is not None:
-            return self.points * self.schedule.multiplier(ts)
-        return self.points
+            return base * self.schedule.multiplier(ts)
+        return base
 
-    def quote_offsets(self, instrument, ts: datetime | None = None) -> tuple[float, float]:
+    def quote_offsets(
+        self, instrument, ts: datetime | None = None, price: float | None = None,
+    ) -> tuple[float, float]:
         """``(buy_offset, sell_offset)``: what to add to a bar price to get the price a
         buy / a sell actually trades at (ADR-0015). BID bars: ``(spread, 0)``; otherwise the
         bar is a mid/last and the spread splits half each side. Triggers use this so a
         buy-side order is not evaluated one spread late."""
-        points = self.points_at(ts)
+        points = self.points_at(ts, price)
         if instrument.price_basis is PriceBasis.BID:
             return points, 0.0
         return points / 2, -points / 2
@@ -152,7 +163,7 @@ class SpreadModel:
         self, instrument, side: Side, price: float, liquidity=Liquidity.TAKER,
         ts: datetime | None = None,
     ) -> float:
-        points = self.points_at(ts)
+        points = self.points_at(ts, price)
         if points <= 0 or liquidity is Liquidity.MAKER:
             return price
         if instrument.price_basis is PriceBasis.BID:
@@ -287,7 +298,8 @@ class CostModel:
 
         return CostModel(
             commission=new_comm,
-            spread=SpreadModel(points=self.spread.points * factor, schedule=self.spread.schedule),
+            spread=SpreadModel(points=self.spread.points * factor, schedule=self.spread.schedule,
+                               bps=self.spread.bps * factor),
             slippage=SlippageModel(
                 ticks=self.slippage.ticks * factor,
                 percent=self.slippage.percent * factor,

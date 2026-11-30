@@ -1,6 +1,8 @@
 """Backtest: the clock that drives everything (ADR-0001, -0002, -0004).
 
 Per Base step:
+0. Strategy.on_bar_open(timestamp, open) -- the open only, before anything sees the bar
+   (ADR-0022); an order placed there is tested against this same bar in step 1.
 1. SimulatedVenue.on_base_bar() processes fills/SL-TP/costs for the new bar.
 2. MultiTimeframeView.push() updates all Forming Bars / seals higher-TF bars.
 3. Indicator updates — before on_bar fires so indicator_value() is always O(1):
@@ -234,6 +236,9 @@ class Backtest:
                                     ind.on_forming_bar(bfc)
 
             prev_closed = len(venue.closed_trades)
+            if trading:
+                # ADR-0022: the open is known as the bar starts; nothing else of it is.
+                strat.on_bar_open(t, bar.open)
             venue.on_base_bar(bar)
             view.push(bar)
 
