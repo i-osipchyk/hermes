@@ -1,0 +1,145 @@
+{
+  "claim": "On liquid US ETFs (SPY, QQQ, IWM, DIA, GLD, USO), once price moves 0.4*ATR5 above (below) the day's open it continues in that direction into the close more often than it reverses. Data limitation: no deep intraday ETF history is on an available source, so the test uses the pepperstone CFD proxies US500~SPY, NAS100~QQQ, US2000~IWM, US30~DIA, XAUUSD~GLD, SpotCrude~USO.",
+  "mechanism": "A move of a large fraction of a typical daily range away from the open signals one-sided order flow (informed or forced participants, stop cascades beyond the opening range, dealer hedging) that persists into the close. The stop at the open caps the loss at 0.4*ATR5 when the move was noise, so wins are larger than losses (positive skew).",
+  "instruments": [
+    "US500",
+    "NAS100",
+    "US2000",
+    "US30",
+    "XAUUSD",
+    "SpotCrude"
+  ],
+  "timeframes": [
+    "5m",
+    "15m"
+  ],
+  "sources": {
+    "US500": "pepperstone",
+    "NAS100": "pepperstone",
+    "US2000": "pepperstone",
+    "US30": "pepperstone",
+    "XAUUSD": "pepperstone",
+    "SpotCrude": "pepperstone"
+  },
+  "window": {
+    "start": "2018-01-02",
+    "end": "2024-01-05"
+  },
+  "data_needs": [
+    "5m bars with long history from pepperstone (yfinance intraday covers only weeks to ~2 years, so it cannot reach 2018). CFD proxies stand in for the named ETFs: US500~SPY, NAS100~QQQ, US2000~IWM, US30~DIA, XAUUSD~GLD, SpotCrude~USO. The data report shows all six have 5m and 15m history from 2012-2015 onward, covering the 2018 start. USO and GLD are different mechanisms from the equity indices and are judged per instrument.",
+    "Daily session ranges built from the 5m bars of the US cash session (09:30-16:00 America/New_York), because CFD indices trade nearly 24h and the broker's daily bar is not the cash-session range.",
+    "CFD spreads are not in the bars. The cost model uses assumed round-trip spreads (see expected_size), unverified against broker quotes; hermes' pepperstone_razor / pepperstone_standard models in src/hermes/execution/costs.py set 2 or 10 ticks and say to set the spread yourself for indices."
+  ],
+  "entry": "Per symbol and per US cash session (09:30-16:00 America/New_York): open = open of the 09:30 5m bar. ATR5 = simple mean of the true range of the previous 5 completed cash-session days, where each day's true range = max(session high, previous session close) - min(session low, previous session close), computed before today's open. Long trigger = open + 0.4*ATR5; short trigger = open - 0.4*ATR5. Enter long at the trigger price on the first 5m bar whose high touches the long trigger; enter short at the trigger price on the first bar whose low touches the short trigger. At most one long and one short attempt per day. No other entry filter.",
+  "exit": "Stop for each trade = the session open (distance 0.4*ATR5 from entry). If a bar's range touches the stop, including the entry bar itself reaching back to the open, the stop is taken first. Otherwise exit at the close of the last 5m bar of the session (16:00). Flat overnight.",
+  "sizing": "Risk 0.33 percent of equity per trade: position size = risk amount / (0.4*ATR5 stop distance). No leverage cap.",
+  "parameters": [
+    {
+      "name": "atr_mult",
+      "value": 0.4
+    },
+    {
+      "name": "atr_period",
+      "value": 5
+    }
+  ],
+  "extra_parameters_justification": "",
+  "invented_numbers": [
+    {
+      "name": "risk per trade (percent of equity)",
+      "value": 0.33,
+      "why": "Taken from the source's published risk per trade."
+    },
+    {
+      "name": "session open time",
+      "value": "09:30",
+      "why": "America/New_York; US cash open, matching the ETFs named in the idea; also applied to XAUUSD and SpotCrude for comparability."
+    },
+    {
+      "name": "session close time",
+      "value": "16:00",
+      "why": "America/New_York; US cash close; the exit is at the close per the idea."
+    },
+    {
+      "name": "ATR definition",
+      "value": "simple mean of 5 prior cash-session true ranges (gap-inclusive)",
+      "why": "The idea says ATR(5 daily). CFD indices trade nearly 24h so the broker daily bar is not the cash-session range; the daily range is rebuilt from 5m bars of the 09:30-16:00 session, true range uses the previous session close for the gap, and the average is a simple mean (not Wilder) because the idea names no smoothing."
+    },
+    {
+      "name": "bar size",
+      "value": "5m",
+      "why": "Coarser than the source's 1-min bars but with long broker history; trigger/stop touches are resolved at this granularity with stop-first."
+    },
+    {
+      "name": "window start",
+      "value": "2018-01-02",
+      "why": "The source's backtest starts in 2018."
+    },
+    {
+      "name": "window end",
+      "value": "2024-01-05",
+      "why": "Must precede every instrument's holdout start; the earliest is XAUUSD's 2024-01-07 (US500 2024-05-30, NAS100 2024-05-31, US30 2024-06-08, US2000 2024-08-15, SpotCrude 2024-07-06), so one common window ends the last trading day before it."
+    },
+    {
+      "name": "cost stress",
+      "value": "2x spread",
+      "why": "The idea asks that net-of-cost results be stressed at 2x."
+    },
+    {
+      "name": "assumed round-trip spread",
+      "value": "1 bp (US500/US30/NAS100), 1.5 bp (XAUUSD), 3 bp (US2000, SpotCrude)",
+      "why": "Unverified broker-typical guesses; the base the 2x stress applies to."
+    },
+    {
+      "name": "minimum edge over control",
+      "value": 0.02,
+      "why": "In R per trade; the falsifier margin, below half of the roughly 0.05R net edge the source implies, so noise-level differences do not count as an edge."
+    },
+    {
+      "name": "neighbourhood band",
+      "value": "multiplier 0.3-0.5, ATR period 4-7",
+      "why": "A narrow band around the claimed 0.4 and 5 for the idea's own 'check the neighbourhood' question."
+    }
+  ],
+  "lookahead": "ATR5 uses only fully completed prior sessions and is fixed before the session open. The open is the 09:30 bar open, known at that bar. Triggers are static levels known at the open; a fill is recorded only when a completed bar's high/low has touched the level, executed at the trigger price with the OHLC-touch rule (ADR-0004), stop-first on a clash. No session-close or later information is used for any decision; the exit is a clock time.",
+  "expected_sign": "both",
+  "expected_size": "Source arithmetic: 27% CAGR over about 6.5 years is log growth ln(1.27)*6.5 = 1.55; total risk deployed = 9023 trades x 0.33% = 29.8 (units of equity per R); 1.55/29.8 = about 0.05R net per trade (the source gives no gross/net split; IBKR ETF commissions are small, so gross is likely 0.05-0.07R). Expected size here: 0.03-0.10R per trade net. ASSUMPTION, not measured: the stop width 0.4*ATR5 of the cash-session range is guessed at roughly 40-60 bps of price on the indices; it is to be replaced by the measured median of 0.4*ATR5/open once bars are fetched. If it holds, 0.05R is about 2-3 bps of notional per trade. COSTS ARE UNVERIFIED assumptions: round-trip spread about 1 bp on US500/US30/NAS100, 1.5 bp on XAUUSD, about 3 bp on US2000 and SpotCrude (guesses; neither a broker quote nor a hermes cost-model number for indices exists, the pepperstone models give FX-calibrated 2 or 10 ticks). 2x stress is then 2-6 bps, comparable to the gross edge, so the idea depends on costs being small relative to the stop width. Replace these with quoted spreads before the stress run.",
+  "falsifier": "Any of: (a) the mean per-trade net R difference between the strategy and the random-entry control (identical stop-at-open/close-exit geometry, same trade count and time-of-entry distribution), pooled across all instruments with data, has a bootstrap 95% confidence interval that includes 0 or a point estimate below 0.02R; (b) net Sharpe <= 0 at 2x spread; (c) any instrument has a negative net mean R, or net mean R in 2020 onward is <= 0, which would indicate post-publication decay.",
+  "infra_needs": [
+    "Cash-session aggregation of 5m CFD bars in America/New_York with DST handling, to derive session open, session high/low/close and the ATR5 across sessions.",
+    "Random-entry control strategy with identical stop/exit geometry."
+  ],
+  "strategy_path": "",
+  "axes": [
+    {
+      "axis": "entry",
+      "reason": "Two variants the mechanism supports, both anchored to the open with the stop at the open: (1) require a completed bar to close beyond the trigger instead of a touch, testing whether persistence needs confirmed displacement or survives intrabar noise; (2) the idea says the 0.4 multiplier and ATR period are 'not critical, so check the neighbourhood', so the displacement threshold may be redefined within a narrow band (multiplier 0.3-0.5, ATR period 4-7) to check the claim is not a single-point artefact."
+    },
+    {
+      "axis": "exit",
+      "reason": "The positive skew comes from the stop at the open; a trailing stop or a time exit before the close tests whether the continuation is monotone into the close or fades late."
+    },
+    {
+      "axis": "regime_filter",
+      "reason": "The source's live edge relies on an undisclosed low-volatility filter; the mechanism (one-sided flow) may only dominate in certain volatility regimes, so a prior-session-volatility filter is a legitimate variant."
+    },
+    {
+      "axis": "timeframe",
+      "options": [
+        "15m"
+      ],
+      "reason": "Touch resolution at 5m may mis-order stop and trigger inside a bar; 15m checks sensitivity to bar granularity."
+    }
+  ],
+  "fixed": [
+    {
+      "axis": "instrument",
+      "why": "always fixed: the claim names the liquid-ETF basket (CFD proxies); another instrument is another idea."
+    },
+    {
+      "axis": "horizon",
+      "why": "The idea says exit at the close and flat overnight; holding longer is a different strategy."
+    }
+  ],
+  "schema_version": 2
+}

@@ -1,0 +1,39 @@
+{
+  "reviews": [
+    {
+      "lessons_hash": "995b7f661695add1",
+      "approved": false,
+      "objections": [
+        "infra_gaps[0] says only US500 was run and no per-instrument result was measured. The ledger holds cross-market diagnostic runs of the v3 rule on NAS100, US30, US2000, GER40 and UK100 (intraday_atr_breakout_xmkt, runs 808394e6, 0918bcf2, 9ab2db3c, a51afcb4, 7e2634f3, window 2018-01-02 to 2024-01-05) and xmkt_v0/xmkt_v1 variants of them. None went through analyze, holdout or the random-entry control, so say 'in-sample diagnostics only, not analyzed' and cite them. Do not say nothing was run.",
+        "outcome says 'the plain spec (v0/v1) was marginal'. v1 (run 7c7b759c) is the spec plus the low-prior-volatility filter, not the plain spec. Figures: v1 had 709 trades, gross 2.79 bp, net 1.54 bp, 0.61 bp at 2x, null p 0.040, DSR 0.83. v0 had net -0.10 bp at 2x and null p 0.164. Separate the two.",
+        "outcome says the in-sample number 'was mostly selection'. The data do not support that causal reading. Holdout Sharpe was 0.346 with the same sign as in-sample (0.98), 241 trades, PSR 0.708 against 0.80 required, and the lessons' own would_change_my_mind allows sampling noise. Selection, decay and noise are not separated, because params, oos, walkforward and baseline were never measured. Say the shrinkage is consistent with selection but unattributed.",
+        "surprises[2] says n_eff 2 'undercounts the real search'. This is asserted, not measured. In-sample DSR 0.98 (n_eff 2) and holdout PSR 0.708 are different statistics on different samples. The measurable facts are four variants (v0..v3) in the cluster, and the 5 cross-market diagnostic runs and the xmkt_v0/v1 runs outside it. Reword as a possibility.",
+        "Also state that the approved v4 (15m, iteration 4) was never run, and that the unlock was spent on v3 with params, oos, walkforward, trades and baseline all unmeasured. The validation.json objection asked for those before any unlock."
+      ],
+      "reviewer": "validator",
+      "at": "2026-11-30T09:57:27.239117+00:00",
+      "children": [
+        {
+          "title": "Open-anchored displacement continuation, closed-bar confirmed, across more US index CFDs with a pre-registered basket holdout",
+          "decision": "keep",
+          "reason": "The parent's costs_summary shows gross 3.88 bp/trade, net 3.03 bp, 2x 2.24 bp and cost drag 0.85 bp. Gross is above the round-trip cost, so the cost drop rule does not apply. It is not a restatement: the earlier xmkt runs were in-sample diagnostics and the NAS100/US30/US2000 holdouts have not been looked at. Caveats: it needs a basket unlock, which the pipeline lacks (infra_gaps[3]); the child must cite the existing xmkt diagnostics and declare them in informed_by (currently empty); and US500, NAS100 and US30 are highly correlated, so a pooled pass is weaker evidence than three independent ones. US2000 and the random-entry control carry more of the information."
+        }
+      ]
+    },
+    {
+      "lessons_hash": "64166de5c2598e85",
+      "approved": true,
+      "objections": [],
+      "reviewer": "validator",
+      "at": "2026-11-30T09:58:40.982986+00:00",
+      "children": [
+        {
+          "title": "Open-anchored displacement continuation, closed-bar confirmed, across more US index CFDs with a pre-registered basket holdout",
+          "decision": "keep",
+          "reason": "costs_summary for the parent: gross 3.88 bp/trade, net 3.03 bp, 2x-cost 2.24 bp, cost drag 0.85 bp, so gross is above the round-trip cost and the cost-drop rule does not apply. Not a restatement: the earlier cross-market runs were in-sample diagnostics only (not analyzed, no control, no holdout), and the NAS100/US30/US2000 holdouts have not been looked at. Caveats: it needs a basket unlock, which the pipeline lacks (infra_gaps), so keep it with that dependency; NAS100 and US30 are highly correlated with US500, so a pooled pass is weaker than three independent ones; the US500 holdout Sharpe was 0.346 on 241 trades against 0.98 in-sample, so the child must freeze the v3 rule and run the unmeasured axes before any unlock."
+        }
+      ]
+    }
+  ],
+  "schema_version": 1
+}

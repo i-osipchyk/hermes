@@ -1,0 +1,39 @@
+{
+  "tested": {
+    "clusters": [
+      "1ccfd459c5e50517"
+    ],
+    "runs": [
+      "7c7b759cc2d7c8f7",
+      "1ccfd459c5e50517"
+    ]
+  },
+  "outcome": "Rejected at the holdout unlock. v3 (low-prior-volatility filter, entry at the close of the first 5m bar closing beyond open +/- 0.4*ATR5, stop at the open, exit at the 16:00 close) on US500 had in-sample Sharpe 0.98 (606 trades, gross 3.88 bp, net 3.03 bp/trade, 2.24 bp at 2x costs, null p 0.005, DSR 0.98 at n_eff 2) but holdout Sharpe 0.346 over 241 trades with the same sign, PSR 0.708 against the 0.80 required. The path to v3: v0 (the plain spec) had net -0.10 bp at 2x costs and null p 0.164, so no edge; v1 (spec plus the low-prior-volatility filter, run 7c7b759c) had 709 trades, gross 2.79 bp, net 1.54 bp, 0.61 bp at 2x, null p 0.040, DSR 0.83; v2 (exit change) removed the edge; v3 (closed-bar confirmation) lifted net to 3.03 bp. The holdout shrinkage (Sharpe down about two thirds) is consistent with selection among filter and entry variants, but it is not attributed: selection, post-publication decay and sampling noise on 241 trades are not separated, because params, oos, walkforward, trades and baseline were never measured. The approved v4 (15m, iteration 4) was never run, and the single unlock was spent on v3 with those axes unmeasured, although the validation objection asked for them before any unlock. Cross-market in-sample diagnostics of the v3 rule exist (intraday_atr_breakout_xmkt: NAS100, US30, US2000, GER40, UK100, runs 808394e6, 0918bcf2, 9ab2db3c, a51afcb4, 7e2634f3, window 2018-01-02 to 2024-01-05, plus xmkt_v0/xmkt_v1) but none went through analyze, the random-entry control or a holdout, so they are diagnostics only and the spec falsifier (per-instrument net R, 2020+ net R, control) remains unchecked.",
+  "failure": {
+    "kind": "holdout_failed",
+    "assumption": "the in-sample edge persists out of sample",
+    "detail": "psr 0.708 < 0.80 required; holdout Sharpe 0.346 (241 trades) vs in-sample 0.98; same sign, so the failure is shrinkage plus a thin sample rather than a sign flip; cause (selection, decay or noise) not attributed"
+  },
+  "would_change_my_mind": "A holdout or fresh out-of-sample span on at least three of the six instruments (not US500 alone, and ideally including the less correlated US2000) showing positive net R per trade, with PSR >= 0.8 and a random-entry control with identical stop/exit geometry beaten by >= 0.02R. Also measured walk-forward, params-neighbourhood, oos and per-year (2020+) results for the same rule showing the edge is not concentrated in 2018-2021. Either would say the holdout shortfall was sampling noise (241 trades is thin) rather than decay or selection.",
+  "next_hypotheses": [
+    {
+      "title": "Open-anchored displacement continuation, closed-bar confirmed, across more US index CFDs with a pre-registered basket holdout",
+      "hypothesis": "A closed-bar close beyond open +/- 0.4*ATR5 in a low-prior-volatility session continues into the close because one-sided flow persists after confirmed displacement. US500 alone lost about two thirds of its Sharpe out of sample, so test the identical frozen v3 rule (no new variants) on NAS100, US30 and US2000 as one pooled trade set judged against a random-entry control, citing the existing in-sample xmkt diagnostics of this parent as prior looks, to learn whether the US500 holdout shortfall was sampling noise or decay. NAS100 and US30 are highly correlated with US500, so US2000 and the control carry most of the information. Falsified if pooled net R minus control is below 0.02R or PSR stays below 0.8.",
+      "informed_by": []
+    }
+  ],
+  "infra_gaps": [
+    "Only US500 went through run_and_measure and the holdout. Cross-market runs of the v3 rule exist as in-sample diagnostics (intraday_atr_breakout_xmkt, runs 808394e6, 0918bcf2, 9ab2db3c, a51afcb4, 7e2634f3 and xmkt_v0/xmkt_v1) but were not analyzed, so the spec's falsifier needs per-instrument and 2020+ net R plus the random-entry control, and none of those were measured (trades, params, oos, walkforward, regime and baseline axes all came back not measured).",
+    "The driver stalled for 5 rounds of code review before the engine supported orders at the open and bps spreads (ADR-0022/0023); the spec should have flagged those engine needs up front.",
+    "Nothing stopped the unlock being spent on v3 while the unmeasured axes the validator asked for were still unmeasured; a pre-unlock check that those axes ran would have forced the diagnosis first.",
+    "Costs are assumed CFD spreads, not broker quotes; a holdout verdict with unverified costs is weaker than it looks.",
+    "A single holdout run on one instrument was the whole unlock; there is no way to unlock a basket in one look."
+  ],
+  "surprises": [
+    "Moving the entry from a touch to a closed-bar confirmation (v1 to v3) lifted net bp/trade from 1.54 to 3.03 and null p from 0.04 to 0.005 with no new parameter. That looks like diagnosis but is also a degree of freedom the holdout then discounted.",
+    "The v2 exit change drove gross to 0.78 bp/trade and net negative, so what edge there was lived in holding to the close, not in a trailing or earlier exit.",
+    "The in-sample deflated Sharpe was high (0.98 at n_eff 2) yet the holdout PSR was only 0.708. These are different statistics on different samples, so they are not directly comparable, but it is possible n_eff 2 undercounts the real search over spec, filter and entry variants (four variants in the cluster plus the cross-market diagnostics outside it); this was not measured."
+  ],
+  "written_at": "2026-11-30T09:58:03.871679+00:00",
+  "schema_version": 1
+}

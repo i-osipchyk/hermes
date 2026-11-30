@@ -1,0 +1,82 @@
+{
+  "iteration": 3,
+  "variant": "intraday_atr_breakout_v3",
+  "run_key": "1ccfd459c5e50517",
+  "n_eff": 2.0,
+  "dsr": 0.9818506198699206,
+  "null_p": 0.004975124378109453,
+  "evidence": "sufficient",
+  "evidence_reason": "",
+  "holdout_state": "locked",
+  "axes": {
+    "costs": {
+      "run": "1ccfd459c5e50517",
+      "ran": true,
+      "note": "edge survives 1x and 2x costs",
+      "error": null
+    },
+    "validation": {
+      "run": "1ccfd459c5e50517",
+      "ran": true,
+      "note": "survives the statistical checks",
+      "error": null
+    },
+    "deflation": {
+      "run": "1ccfd459c5e50517",
+      "ran": true,
+      "note": "deflated Sharpe 98% vs probabilistic 99% after 2 effective trials (2 own)",
+      "error": null
+    },
+    "null": {
+      "run": "1ccfd459c5e50517",
+      "ran": true,
+      "note": "observed Sharpe 0.9815 vs null p5/p50/p95 -0.9452/-0.2135/0.5109 over 200 shifts, p=0.005 \u2014 the timing carries information the shifted trades lack",
+      "error": null
+    }
+  },
+  "not_measured": [
+    {
+      "axis": "trades",
+      "command": "hermes analyze 1ccfd459c5e50517 --axes trades"
+    },
+    {
+      "axis": "params",
+      "command": "hermes analyze 1ccfd459c5e50517 --axes params"
+    },
+    {
+      "axis": "oos",
+      "command": "hermes analyze 1ccfd459c5e50517 --axes oos"
+    },
+    {
+      "axis": "regime",
+      "command": "hermes analyze 1ccfd459c5e50517 --axes regime"
+    },
+    {
+      "axis": "gate",
+      "command": "hermes analyze 1ccfd459c5e50517 --axes gate"
+    },
+    {
+      "axis": "walkforward",
+      "command": "hermes analyze 1ccfd459c5e50517 --axes walkforward"
+    },
+    {
+      "axis": "baseline",
+      "command": "hermes analyze 1ccfd459c5e50517 --axes baseline"
+    }
+  ],
+  "costs_summary": {
+    "trades": 606,
+    "gross_return": 0.2351,
+    "net_return": 0.1837,
+    "double_cost_return": 0.1356,
+    "gross_bp_per_trade": 3.88,
+    "net_bp_per_trade": 3.03,
+    "double_cost_bp_per_trade": 2.24,
+    "cost_drag_bp_per_trade": 0.85
+  },
+  "shares_cluster_with": [
+    "v1",
+    "v2"
+  ],
+  "schema_version": 1
+}

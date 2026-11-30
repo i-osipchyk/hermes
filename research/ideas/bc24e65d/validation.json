@@ -1,0 +1,23 @@
+{
+  "verdict": "continue",
+  "recommendation": "continue",
+  "recommendation_reason": "the gate fails: DSR 0.8335386878082798 (need >= 0.9)",
+  "candidate_run": "7c7b759cc2d7c8f7",
+  "rationale": "Numbers first (measurements.json, v3, run 1ccfd459, 606 trades, US500 only): costs_summary gross 3.88 bp/trade, net 3.03 bp, 2x-cost 2.24 bp, cost drag 0.85 bp, so the edge survives 1x and 2x costs. DSR 0.98 (n_eff 2), null p 0.005, evidence 'sufficient', holdout locked. That beats v1 (net 1.54, 2x 0.61, null p 0.04, DSR 0.83) and the v2 exit change that removed the edge, so the closed-bar confirmation is a new diagnosis, not a repeat. But the evidence is thin: trades, params, oos, walkforward, regime and baseline are not measured (not clean), only one instrument has run, and the spec's falsifier (per-instrument net R, 2020+ net R, random-entry control) is unchecked; n_eff 2 and 606 trades pooled on one index. The proposal (timeframe axis, 5m to 15m, v3 unchanged otherwise) follows from this: the confirmation rule, entry price and stop-first ordering all depend on bar granularity, so 15m tests whether the gain is a bar-size artefact. It adds no parameter and no rule, it is the spec's own declared timeframe option, the axis is unspent, and it names counter-evidence with numbers (net < 2.0 bp, 2x net < 1.0 bp, null p > 0.05, DSR < 0.90). Not a parameter search in disguise. Approved as a hypothesis test; a pass is not a validated edge. Before any holdout unlock, run analyze for params, oos, walkforward and trades per year, and extend beyond US500.",
+  "override_reason": "",
+  "failure": null,
+  "evidence": "",
+  "evidence_reason": "",
+  "n_eff": null,
+  "dsr": null,
+  "null_p": null,
+  "holdout_state": "",
+  "axes": {},
+  "not_measured": [],
+  "costs_summary": {},
+  "objections": [
+    "Whatever v4 shows, the next measurement should cover the unmeasured axes (oos, walkforward, params, trades by year) and the other five instruments, since the falsifier requires per-instrument and 2020+ net R."
+  ],
+  "read_not_declared": [],
+  "schema_version": 1
+}

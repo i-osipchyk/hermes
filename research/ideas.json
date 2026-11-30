@@ -1065,5 +1065,140 @@
     "validation_basis": null,
     "history": [],
     "similar_to": []
+  },
+  {
+    "id": "bc24e65d",
+    "title": "Intraday ATR volatility breakout on liquid ETFs (open \u00b1 0.4\u00d7ATR5, stop at open, exit at close)",
+    "hypothesis": "Claim: on liquid ETFs (SPY, QQQ, IWM, DIA, GLD, USO), once price moves 0.4\u00d7ATR(5 daily) above (below) the day's open it continues in that direction into the close more often than it reverses. Rules: long trigger = open + 0.4*ATR5, short trigger = open - 0.4*ATR5; stop for each = the day's open (a retrace to the open after the breakout exits, i.e. risk = 0.4*ATR5); one long and one short attempt per symbol per day; exit at stop or at the close; risk 0.33% of equity per trade (position size = risk / stop distance); flat overnight. Mechanism: a move of a large fraction of a typical daily range away from the open signals one-sided order flow (informed or forced participants, stop cascades above/below the opening range, dealer hedging) that persists into the close, while the stop at the open caps the loss when the move was noise, giving positive skew. Open questions: post-publication decay; the 0.4 multiplier and ATR period are claimed not critical, so check the neighbourhood; USO/GLD are different mechanisms from equity indices; a one-attempt-per-direction rule means a trigger-then-stop-then-opposite sequence is possible within one day; the published edge may rely on the author's undisclosed low-vol filter and on futures costs, so net-of-cost results on ETFs need 2x cost stress. Control: random-entry with identical stop/exit geometry.",
+    "source": "trader",
+    "source_detail": "Peter, CrackingMarkets: 'Day Trading Volatility Breakouts Systematically'. Claims 2018+, 6 ETFs (SPY IWM QQQ GLD USO DIA), 1-min bars, 9023 trades, 27% CAGR, maxDD -32%, Sharpe 1.04 at 0.33% risk/trade, IBKR commissions; parameters 'not optimized'. Author's live edge also uses an undisclosed low-volatility filter and trades futures.",
+    "status": "rejected",
+    "strategy": "intraday_atr_breakout",
+    "run_keys": [],
+    "verdict": "holdout_failed: psr",
+    "tags": [
+      "intraday",
+      "breakout",
+      "etf"
+    ],
+    "informed_by": [],
+    "created_at": "2026-11-27T12:06:35.769002+00:00",
+    "updated_at": "2026-11-30T09:49:13.032225+00:00",
+    "schema_version": 2,
+    "parent": null,
+    "failure": {
+      "kind": "holdout_failed",
+      "detail": "psr",
+      "assumption": "the in-sample edge persists out of sample"
+    },
+    "links": [
+      "https://www.crackingmarkets.com/day-trading-volatility-breakouts-systematically-all-rules-included/"
+    ],
+    "resume_status": null,
+    "approval_id": null,
+    "priority": null,
+    "validation_basis": null,
+    "history": [
+      {
+        "at": "2026-11-27T13:43:18.876766+00:00",
+        "from": "raw",
+        "to": "quantified",
+        "by": "driver",
+        "reason": "driver: mark_quantified"
+      },
+      {
+        "at": "2026-11-27T13:51:52.577170+00:00",
+        "from": "quantified",
+        "to": "awaiting_approval",
+        "by": "driver",
+        "reason": "other: driver_stalled at fix_variant after 5 attempt(s): v0 did not converge: 5 rounds of objections, leaks and crashes in intraday_atr_breakout; read reviews.jsonl and decide"
+      },
+      {
+        "at": "2026-11-27T21:03:44.441100+00:00",
+        "from": "awaiting_approval",
+        "to": "quantified",
+        "by": "owner",
+        "reason": "other approved: owner: engine now supports orders set at the open (ADR-0022); resume"
+      },
+      {
+        "at": "2026-11-27T21:03:56.758476+00:00",
+        "from": "quantified",
+        "to": "awaiting_approval",
+        "by": "driver",
+        "reason": "other: driver_stalled at fix_variant after 5 attempt(s): v0 did not converge: 5 rounds of objections, leaks and crashes in intraday_atr_breakout; read reviews.jsonl and decide"
+      },
+      {
+        "at": "2026-11-27T21:09:39.405014+00:00",
+        "from": "awaiting_approval",
+        "to": "quantified",
+        "by": "owner",
+        "reason": "other approved: owner: engine now supports orders at the open (ADR-0022) and bps spreads (ADR-0023), round cap resets on owner approval; Quant to rewrite v0 to follow the spec"
+      },
+      {
+        "at": "2026-11-27T21:14:17.021247+00:00",
+        "from": "quantified",
+        "to": "coded",
+        "by": "driver",
+        "reason": "driver: mark_coded"
+      },
+      {
+        "at": "2026-11-27T21:14:17.067937+00:00",
+        "from": "coded",
+        "to": "testing",
+        "by": "driver",
+        "reason": "driver: mark_testing"
+      },
+      {
+        "at": "2026-11-30T09:49:13.032225+00:00",
+        "from": "testing",
+        "to": "rejected",
+        "by": "owner",
+        "reason": "holdout unlock"
+      }
+    ],
+    "similar_to": []
+  },
+  {
+    "id": "be4a9430",
+    "title": "Open-anchored displacement continuation, closed-bar confirmed, across more US index CFDs with a pre-registered basket holdout",
+    "hypothesis": "A closed-bar close beyond open +/- 0.4*ATR5 in a low-prior-volatility session continues into the close because one-sided flow persists after confirmed displacement. US500 alone lost about two thirds of its Sharpe out of sample, so test the identical frozen v3 rule (no new variants) on NAS100, US30 and US2000 as one pooled trade set judged against a random-entry control, citing the existing in-sample xmkt diagnostics of this parent as prior looks, to learn whether the US500 holdout shortfall was sampling noise or decay. NAS100 and US30 are highly correlated with US500, so US2000 and the control carry most of the information. Falsified if pooled net R minus control is below 0.02R or PSR stays below 0.8.",
+    "source": "data",
+    "source_detail": "",
+    "status": "rejected",
+    "strategy": "",
+    "run_keys": [],
+    "verdict": "Rejected before any run: the parent's own in-sample cross-market evidence already refutes the hypothesis. Not a new test.",
+    "tags": [
+      "intraday",
+      "breakout",
+      "etf"
+    ],
+    "informed_by": [
+      "bc24e65d"
+    ],
+    "created_at": "2026-11-30T09:58:45.881825+00:00",
+    "updated_at": "2026-11-30T10:01:28.948854+00:00",
+    "schema_version": 2,
+    "parent": "bc24e65d",
+    "failure": {
+      "kind": "no_edge",
+      "assumption": "the v3 rule's edge carries beyond US500/NAS100 to US30 and US2000",
+      "detail": "Premise already falsified in-sample by the parent's cross-market diagnostics (bc24e65d, window 2018-01-02 to 2024-01-05, v3 rule, 1x costs): US30 Sharpe -0.18 (gross 0.13), US2000 -0.21 (gross 0.34), GER40 -0.84, UK100 -1.36; only US500 0.98 and NAS100 0.82 (about 90% correlated with each other). 60% of US500 profit came from 2022. Parent's holdout failed (PSR 0.708 < 0.80). The child's claim that US2000 carries the information contradicts US2000 being negative at 1x costs."
+    },
+    "links": [],
+    "resume_status": null,
+    "approval_id": null,
+    "priority": null,
+    "validation_basis": null,
+    "history": [
+      {
+        "at": "2026-11-30T10:01:28.948854+00:00",
+        "from": "raw",
+        "to": "rejected",
+        "by": "owner",
+        "reason": "user: rejected on the cross-market evidence the lessons missed"
+      }
+    ],
+    "similar_to": []
   }
 ]

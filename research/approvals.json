@@ -52,5 +52,41 @@
     "answered_at": "2026-11-17T20:52:09.447223+00:00",
     "answered_by": "owner",
     "note": "variant files need review; fixed"
+  },
+  {
+    "id": "8c2372c6",
+    "idea": "bc24e65d",
+    "kind": "other",
+    "question": "driver_stalled at fix_variant after 5 attempt(s): v0 did not converge: 5 rounds of objections, leaks and crashes in intraday_atr_breakout; read reviews.jsonl and decide",
+    "recommendation": "read run.jsonl and the artifacts; fix or deny to park",
+    "evidence": [
+      "research/ideas/bc24e65d/run.jsonl"
+    ],
+    "estimate": null,
+    "digest": null,
+    "branch": null,
+    "status": "approved",
+    "created_at": "2026-11-27T13:51:52.576088+00:00",
+    "answered_at": "2026-11-27T21:03:44.443304+00:00",
+    "answered_by": "owner",
+    "note": "owner: engine now supports orders set at the open (ADR-0022); resume"
+  },
+  {
+    "id": "13944034",
+    "idea": "bc24e65d",
+    "kind": "other",
+    "question": "driver_stalled at fix_variant after 5 attempt(s): v0 did not converge: 5 rounds of objections, leaks and crashes in intraday_atr_breakout; read reviews.jsonl and decide",
+    "recommendation": "read run.jsonl and the artifacts; fix or deny to park",
+    "evidence": [
+      "research/ideas/bc24e65d/run.jsonl"
+    ],
+    "estimate": null,
+    "digest": null,
+    "branch": null,
+    "status": "approved",
+    "created_at": "2026-11-27T21:03:56.757786+00:00",
+    "answered_at": "2026-11-27T21:09:39.408348+00:00",
+    "answered_by": "owner",
+    "note": "owner: engine now supports orders at the open (ADR-0022) and bps spreads (ADR-0023), round cap resets on owner approval; Quant to rewrite v0 to follow the spec"
   }
 ]

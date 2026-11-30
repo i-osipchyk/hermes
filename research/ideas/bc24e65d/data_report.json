@@ -1,0 +1,151 @@
+{
+  "verdict": "ok",
+  "errors": [],
+  "rows": [
+    {
+      "instrument": "US500",
+      "timeframe": "5m",
+      "source": "pepperstone",
+      "seconds": 0.0,
+      "holdout_start": "2024-05-30T00:00:00+00:00",
+      "bars": 860868,
+      "first": "2014-07-20T22:00:00+00:00",
+      "last": "2026-11-17T00:00:00+00:00"
+    },
+    {
+      "instrument": "US500",
+      "timeframe": "15m",
+      "source": "pepperstone",
+      "seconds": 0.0,
+      "holdout_start": "2024-06-07T00:00:00+00:00",
+      "bars": 292421,
+      "first": "2014-07-20T22:00:00+00:00",
+      "last": "2026-11-27T00:00:00+00:00"
+    },
+    {
+      "instrument": "NAS100",
+      "timeframe": "5m",
+      "source": "pepperstone",
+      "seconds": 0.0,
+      "holdout_start": "2024-05-31T00:00:00+00:00",
+      "bars": 862835,
+      "first": "2014-07-27T22:00:00+00:00",
+      "last": "2026-11-17T00:00:00+00:00"
+    },
+    {
+      "instrument": "NAS100",
+      "timeframe": "15m",
+      "source": "pepperstone",
+      "seconds": 0.0,
+      "holdout_start": "2024-06-08T00:00:00+00:00",
+      "bars": 289272,
+      "first": "2014-07-27T22:00:00+00:00",
+      "last": "2026-11-27T00:00:00+00:00"
+    },
+    {
+      "instrument": "US2000",
+      "timeframe": "5m",
+      "source": "pepperstone",
+      "seconds": 0.0,
+      "holdout_start": "2024-08-15T00:00:00+00:00",
+      "bars": 797885,
+      "first": "2015-06-29T04:00:00+00:00",
+      "last": "2026-11-27T00:00:00+00:00"
+    },
+    {
+      "instrument": "US2000",
+      "timeframe": "15m",
+      "source": "pepperstone",
+      "seconds": 0.0,
+      "holdout_start": "2024-08-15T00:00:00+00:00",
+      "bars": 268129,
+      "first": "2015-06-29T04:00:00+00:00",
+      "last": "2026-11-27T00:00:00+00:00"
+    },
+    {
+      "instrument": "US30",
+      "timeframe": "5m",
+      "source": "pepperstone",
+      "seconds": 0.0,
+      "holdout_start": "2024-06-08T00:00:00+00:00",
+      "bars": 876926,
+      "first": "2014-07-27T22:00:00+00:00",
+      "last": "2026-11-27T00:00:00+00:00"
+    },
+    {
+      "instrument": "US30",
+      "timeframe": "15m",
+      "source": "pepperstone",
+      "seconds": 0.0,
+      "holdout_start": "2024-06-08T00:00:00+00:00",
+      "bars": 293239,
+      "first": "2014-07-27T22:00:00+00:00",
+      "last": "2026-11-27T00:00:00+00:00"
+    },
+    {
+      "instrument": "XAUUSD",
+      "timeframe": "5m",
+      "source": "pepperstone",
+      "seconds": 0.0,
+      "holdout_start": "2024-01-07T00:00:00+00:00",
+      "bars": 1017804,
+      "first": "2012-06-19T22:20:00+00:00",
+      "last": "2026-11-27T00:00:00+00:00"
+    },
+    {
+      "instrument": "XAUUSD",
+      "timeframe": "15m",
+      "source": "pepperstone",
+      "seconds": 0.0,
+      "holdout_start": "2024-01-07T00:00:00+00:00",
+      "bars": 339857,
+      "first": "2012-06-19T22:15:00+00:00",
+      "last": "2026-11-27T00:00:00+00:00"
+    },
+    {
+      "instrument": "SpotCrude",
+      "timeframe": "5m",
+      "source": "pepperstone",
+      "seconds": 0.0,
+      "holdout_start": "2024-07-06T00:00:00+00:00",
+      "bars": 836951,
+      "first": "2014-12-14T23:00:00+00:00",
+      "last": "2026-11-27T00:00:00+00:00"
+    },
+    {
+      "instrument": "SpotCrude",
+      "timeframe": "15m",
+      "source": "pepperstone",
+      "seconds": 0.0,
+      "holdout_start": "2024-07-06T00:00:00+00:00",
+      "bars": 280990,
+      "first": "2014-12-14T23:00:00+00:00",
+      "last": "2026-11-27T00:00:00+00:00"
+    }
+  ],
+  "window": {
+    "start": "2018-01-02",
+    "end": "2024-01-05"
+  },
+  "sources": {
+    "US500": "pepperstone",
+    "NAS100": "pepperstone",
+    "US2000": "pepperstone",
+    "US30": "pepperstone",
+    "XAUUSD": "pepperstone",
+    "SpotCrude": "pepperstone"
+  },
+  "at": "2026-11-27T13:43:18.861922+00:00",
+  "instruments": [
+    "US500",
+    "NAS100",
+    "US2000",
+    "US30",
+    "XAUUSD",
+    "SpotCrude"
+  ],
+  "timeframes": [
+    "5m",
+    "15m"
+  ]
+}
