@@ -18,7 +18,7 @@ refresher writes; they're re-read every ``_SHARED_TTL_S`` so a refresh is picked
 restart. Explicit arguments win over SSM, and the ``CTRADER_*`` env vars are the fallback when
 SSM is off (``HERMES_CTRADER_SHARED_PATH=""``) or unreachable. ``CTRADER_ACCOUNT_ID`` stays in
 the environment: the account is per project, the token is not. Never copy the token into
-``.env``: a refresh kills the copy (``~/dev/platform/docs/conventions.md`` § cTrader tokens).
+``.env``: a refresh kills the copy (``~/dev/trading/platform/docs/conventions.md`` § cTrader tokens).
 
 The transport is the Spotware Open API (Protobuf over TLS, via the ``ctrader-open-api``
 Twisted client). ``_CTraderConnection`` bridges that async, callback-driven client behind

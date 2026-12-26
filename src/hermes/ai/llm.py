@@ -3,7 +3,7 @@
 Every live AI Advisor call is reported here with ``component="advisor"``, so it lands
 in the cross-project spend log (``llmkit report``, Langfuse) next to every other
 ~/dev project, and is priced by llmkit's table — the only price table. See
-``~/dev/platform/docs/llm-observability.md``.
+``~/dev/trading/platform/docs/llm-observability.md``.
 
 The providers keep their own SDK clients (structured output differs per backend);
 they hand back an :class:`LLMUsage`, and :class:`AIAdvisor` reports it because only

@@ -10,6 +10,10 @@ Hermes is a bar-based backtesting framework aimed at being driven by an AI resea
 | `docs/adr/` | The load-bearing decisions. Cite them when behaviour hinges on one. |
 | `src/hermes/__init__.py` | The complete public inventory (163 names). If it's in Hermes, it's importable from `hermes`. |
 
+Platform rules (llmkit, Python tooling; hermes has no infra):
+
+@~/dev/trading/platform/docs/project-rules.md
+
 **In progress: the agentic research pipeline.** Not implemented yet, so don't assume any of it
 exists in code. Start at `docs/pipeline-design.md`; the audit that precedes it is
 `docs/audit-2026-11.md` (fix-status table at the top; F17 is an accepted risk; F13 was fixed in phase 4);
@@ -157,7 +161,7 @@ Hermes' own knobs are namespaced `HERMES_*`: `HERMES_AI_MODEL`, `HERMES_AI_MAX_T
 credentials keep their conventional names. Add new knobs with the `HERMES_` prefix and read
 them at call time, not import time.
 
-**LLM usage and cost go through llmkit** (`~/dev/platform/llmkit`, pinned by tag in
+**LLM usage and cost go through llmkit** (`~/dev/trading/platform/llmkit`, pinned by tag in
 `pyproject.toml`). `src/hermes/ai/llm.py` is the only module that talks to it: `AIAdvisor`
 reports every live call there with `component="advisor"` and `{strategy, symbol}` metadata,
 and the `cost_usd` on `LLMObservabilityLog` is llmkit's price. There is no price table in

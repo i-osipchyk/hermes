@@ -19,7 +19,7 @@ from typing import Any
 
 from llmkit import Usage, cost
 
-PLATFORM_FIX = ("add the model to llmkit's pricing.py (a PR in ~/dev/platform plus a tag bump "
+PLATFORM_FIX = ("add the model to llmkit's pricing.py (a PR in ~/dev/trading/platform plus a tag bump "
                 "in this project, CLAUDE.md)")
 HEADROOM = 1.2
 
